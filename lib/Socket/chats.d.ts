@@ -12,6 +12,18 @@ export declare const makeChatsSocket: (config: SocketConfig) => {
     fetchPrivacySettings: (force?: boolean) => Promise<{
         [_: string]: string;
     }>;
+    updatePrivacySettings: (settings: {
+        last?: WAPrivacyValue;
+        online?: WAPrivacyOnlineValue;
+        readreceipts?: WAReadReceiptsValue;
+        groupadd?: WAPrivacyGroupAddValue;
+        status?: WAPrivacyValue;
+        profile?: WAPrivacyValue;
+        messages?: WAPrivacyMessagesValue;
+        calladd?: WAPrivacyCallValue;
+    }) => Promise<{
+        [_: string]: string;
+    }>;
     upsertMessage: (msg: WAMessage, type: MessageUpsertType) => Promise<void>;
     appPatch: (patchCreate: WAPatchCreate) => Promise<void>;
     sendPresenceUpdate: (type: WAPresence, toJid?: string) => Promise<void>;

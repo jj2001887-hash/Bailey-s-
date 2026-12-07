@@ -166,6 +166,39 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		await privacyQuery('groupadd', value)
 	}
 
+	// talkless-baileys: change several privacy settings at once, e.g.
+	// { last: 'contacts', online: 'match_last_seen', readreceipts: 'none', groupadd: 'contacts' }.
+	// Each key maps to the matching single-setting updater above; the cached
+	// settings are refreshed so a later fetchPrivacySettings() sees the new values.
+	const updatePrivacySettings = async (settings: {
+		last?: WAPrivacyValue
+		online?: WAPrivacyOnlineValue
+		readreceipts?: WAReadReceiptsValue
+		groupadd?: WAPrivacyGroupAddValue
+		status?: WAPrivacyValue
+		profile?: WAPrivacyValue
+		messages?: WAPrivacyMessagesValue
+		calladd?: WAPrivacyCallValue
+	}) => {
+		const updaters: Record<string, (value: any) => Promise<void>> = {
+			last: updateLastSeenPrivacy,
+			online: updateOnlinePrivacy,
+			readreceipts: updateReadReceiptsPrivacy,
+			groupadd: updateGroupsAddPrivacy,
+			status: updateStatusPrivacy,
+			profile: updateProfilePicturePrivacy,
+			messages: updateMessagesPrivacy,
+			calladd: updateCallPrivacy
+		}
+		for (const [key, value] of Object.entries(settings)) {
+			const update = updaters[key]
+			if (!update) throw new Boom(`Unknown privacy setting: ${key}`, { statusCode: 400 })
+			await update(value)
+		}
+		privacySettings = await fetchPrivacySettings(true)
+		return privacySettings
+	}
+
 	const updateDefaultDisappearingMode = async (duration: number) => {
 		await query({
 			tag: 'iq',
@@ -1143,6 +1176,7 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		getBotListV2,
 		processingMutex,
 		fetchPrivacySettings,
+		updatePrivacySettings,
 		upsertMessage,
 		appPatch,
 		sendPresenceUpdate,

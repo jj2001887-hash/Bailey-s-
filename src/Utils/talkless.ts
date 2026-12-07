@@ -223,7 +223,32 @@ export const sendViewOnce = async (sock: AnySocket, jid: string, media: any, cap
 
 /** Fetch blocklist / privacy settings (thin clean wrappers). */
 export const getBlocklist = async (sock: any) => sock.fetchBlocklist()
-export const getPrivacySettings = async (sock: any) => sock.fetchPrivacySettings()
+export const getPrivacySettings = async (sock: any, force = false) => sock.fetchPrivacySettings(force)
+
+/** Change several privacy settings at once, e.g.
+ * { last: 'contacts', online: 'match_last_seen', readreceipts: 'none', groupadd: 'contacts' }. */
+export const updatePrivacySettings = async (sock: any, settings: Record<string, string>) =>
+	sock.updatePrivacySettings(settings)
+
+/** Business profile of a number (name, description, email, address, hours…). */
+export const getBusinessProfile = async (sock: any, jid: string) => sock.getBusinessProfile(jid)
+
+/** About/status text of one or more contacts. */
+export const fetchStatus = async (sock: any, ...jids: string[]) => sock.fetchStatus(...jids)
+
+/** Default disappearing-message timer for new chats, in seconds (0 = off). */
+export const updateDefaultDisappearingMode = async (sock: any, seconds: number) =>
+	sock.updateDefaultDisappearingMode(seconds)
+
+/** Your own About text. */
+export const updateProfileStatus = async (sock: any, status: string) => sock.updateProfileStatus(status)
+
+/** Your own display name. */
+export const updateProfileName = async (sock: any, name: string) => sock.updateProfileName(name)
+
+/** Your own profile picture (Buffer, or a { url } / { stream } media upload). */
+export const updateProfilePicture = async (sock: any, jid: string, media: any) =>
+	sock.updateProfilePicture(jid, media)
 
 /** Save a simple JSON store to a file. */
 export const saveStoreToFile = async (filePath: string, store: any) => {

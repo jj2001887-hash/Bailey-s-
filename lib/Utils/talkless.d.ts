@@ -75,7 +75,22 @@ export declare const sendTextStatus: (sock: AnySocket, text: string, statusJidLi
 export declare const sendViewOnce: (sock: AnySocket, jid: string, media: any, caption?: string) => Promise<any>;
 /** Fetch blocklist / privacy settings (thin clean wrappers). */
 export declare const getBlocklist: (sock: any) => Promise<any>;
-export declare const getPrivacySettings: (sock: any) => Promise<any>;
+export declare const getPrivacySettings: (sock: any, force?: boolean) => Promise<any>;
+/** Change several privacy settings at once, e.g.
+ * { last: 'contacts', online: 'match_last_seen', readreceipts: 'none', groupadd: 'contacts' }. */
+export declare const updatePrivacySettings: (sock: any, settings: Record<string, string>) => Promise<any>;
+/** Business profile of a number (name, description, email, address, hours…). */
+export declare const getBusinessProfile: (sock: any, jid: string) => Promise<any>;
+/** About/status text of one or more contacts. */
+export declare const fetchStatus: (sock: any, ...jids: string[]) => Promise<any>;
+/** Default disappearing-message timer for new chats, in seconds (0 = off). */
+export declare const updateDefaultDisappearingMode: (sock: any, seconds: number) => Promise<any>;
+/** Your own About text. */
+export declare const updateProfileStatus: (sock: any, status: string) => Promise<any>;
+/** Your own display name. */
+export declare const updateProfileName: (sock: any, name: string) => Promise<any>;
+/** Your own profile picture (Buffer, or a { url } / { stream } media upload). */
+export declare const updateProfilePicture: (sock: any, jid: string, media: any) => Promise<any>;
 /** Save a simple JSON store to a file. */
 export declare const saveStoreToFile: (filePath: string, store: any) => Promise<void>;
 /** Load a simple JSON store from a file. Returns null if missing. */
