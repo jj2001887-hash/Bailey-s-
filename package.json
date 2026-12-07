@@ -37,7 +37,7 @@
     "lint": "tsc && eslint src --ext .js,.ts",
     "lint:fix": "npm run format && npm run lint --fix",
     "prepack": "npm run build",
-    "prepare": "node scripts/ensure-waproto.js && npm run build",
+    "prepare": "node scripts/ensure-waproto.js",
     "preinstall": "node ./engine-requirements.js",
     "release": "release-it",
     "test": "node --experimental-vm-modules ./node_modules/.bin/jest"
