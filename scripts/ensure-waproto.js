@@ -1,8 +1,12 @@
 // talkless-baileys: WAProto/index.js ships gzipped+base64 (upload limits)
 // and is restored here on install/prepare if missing.
-const fs = require('fs')
-const path = require('path')
-const zlib = require('zlib')
+// ESM version: this package is "type": "module", so no require() here.
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const dir = path.join(__dirname, '..', 'WAProto')
 const target = path.join(dir, 'index.js')
 const packed = path.join(dir, 'index.js.gz.b64')
