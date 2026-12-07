@@ -91,6 +91,45 @@ export declare const updateProfileStatus: (sock: any, status: string) => Promise
 export declare const updateProfileName: (sock: any, name: string) => Promise<any>;
 /** Your own profile picture (Buffer, or a { url } / { stream } media upload). */
 export declare const updateProfilePicture: (sock: any, jid: string, media: any) => Promise<any>;
+/** Remove your own profile picture (pass your own JID) or a group's picture. */
+export declare const removeProfilePicture: (sock: any, jid: string) => Promise<any>;
+/** Set a group's picture — the socket's updateProfilePicture works for groups too. */
+export declare const setGroupPicture: (sock: any, groupJid: string, media: any) => Promise<any>;
+/** Remove a group's picture. */
+export declare const removeGroupPicture: (sock: any, groupJid: string) => Promise<any>;
+/** Profile picture URL of a contact or group. type 'image' = high resolution, 'preview' = low. */
+export declare const getProfilePicture: (sock: any, jid: string, type?: "preview" | "image") => Promise<any>;
+/** One privacy setting at a time. Values: 'all' | 'contacts' | 'contact_blacklist' | 'none'
+ * (online also takes 'match_last_seen'; readreceipts takes 'all' | 'none'). */
+export declare const setLastSeenPrivacy: (sock: any, value: string) => Promise<any>;
+export declare const setOnlinePrivacy: (sock: any, value: string) => Promise<any>;
+export declare const setProfilePicturePrivacy: (sock: any, value: string) => Promise<any>;
+export declare const setStatusPrivacy: (sock: any, value: string) => Promise<any>;
+export declare const setReadReceiptsPrivacy: (sock: any, value: string) => Promise<any>;
+export declare const setGroupAddPrivacy: (sock: any, value: string) => Promise<any>;
+export declare const setCallPrivacy: (sock: any, value: string) => Promise<any>;
+export declare const setMessagesPrivacy: (sock: any, value: string) => Promise<any>;
+/** Turn link previews off (true) or on (false) in your own messages. */
+export declare const setLinkPreviewsPrivacy: (sock: any, disabled: boolean) => Promise<any>;
+/** Short names for the batch privacy helpers. */
+export declare const setPrivacy: (sock: any, settings: Record<string, string>) => Promise<any>;
+export declare const getPrivacy: (sock: any, force?: boolean) => Promise<any>;
+/** Status audience (who sees your status) is the status privacy setting:
+ * 'all' | 'contacts' | 'contact_blacklist' | 'none'. There is no separate
+ * distribution-mode method in this library or in upstream Baileys. */
+export declare const setStatusAudience: (sock: any, value: string) => Promise<any>;
+/** Disappearing-message timer info for one or more chats (seconds, 0 = off). */
+export declare const getDisappearingDuration: (sock: any, ...jids: string[]) => Promise<any>;
+/** Meta AI bots available on this account. */
+export declare const getBotList: (sock: any) => Promise<any>;
+/** Subscribe to someone's online status (presence updates arrive as events). */
+export declare const subscribePresence: (sock: any, jid: string) => Promise<any>;
+/** Create a WhatsApp call link. type 'audio' | 'video'; pass { startTime } (unix
+ * seconds) to schedule it. Returns the link token — the full link is
+ * https://call.whatsapp.com/<type>/<token>. */
+export declare const createCallLink: (sock: any, type: "audio" | "video", event?: {
+    startTime: number;
+}) => Promise<any>;
 /** Save a simple JSON store to a file. */
 export declare const saveStoreToFile: (filePath: string, store: any) => Promise<void>;
 /** Load a simple JSON store from a file. Returns null if missing. */

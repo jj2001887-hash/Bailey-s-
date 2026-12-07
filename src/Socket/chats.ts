@@ -666,6 +666,33 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		return child?.attrs?.url
 	}
 
+	// talkless-baileys: create a WhatsApp call link (audio or video, optionally
+	// scheduled with { startTime } in unix seconds). Ported from upstream v7.1.1.
+	// Returns the link token; the full link is https://call.whatsapp.com/<type>/<token>.
+	const createCallLink = async (type: 'audio' | 'video', event?: { startTime: number }, timeoutMs?: number) => {
+		const result = await query(
+			{
+				tag: 'call',
+				attrs: {
+					id: generateMessageTag(),
+					to: '@call'
+				},
+				content: [
+					{
+						tag: 'link_create',
+						attrs: { media: type },
+						content: event
+							? [{ tag: 'event', attrs: { start_time: String(event.startTime) } }]
+							: undefined
+					}
+				]
+			},
+			timeoutMs
+		)
+		const child = getBinaryNodeChild(result, 'link_create')
+		return child?.attrs?.token
+	}
+
 	const sendPresenceUpdate = async (type: WAPresence, toJid?: string) => {
 		const me = authState.creds.me!
 		if (type === 'available' || type === 'unavailable') {
@@ -1177,6 +1204,7 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		processingMutex,
 		fetchPrivacySettings,
 		updatePrivacySettings,
+		createCallLink,
 		upsertMessage,
 		appPatch,
 		sendPresenceUpdate,

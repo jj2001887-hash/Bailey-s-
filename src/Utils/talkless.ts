@@ -250,6 +250,61 @@ export const updateProfileName = async (sock: any, name: string) => sock.updateP
 export const updateProfilePicture = async (sock: any, jid: string, media: any) =>
 	sock.updateProfilePicture(jid, media)
 
+/** Remove your own profile picture (pass your own JID) or a group's picture. */
+export const removeProfilePicture = async (sock: any, jid: string) => sock.removeProfilePicture(jid)
+
+/** Set a group's picture — the socket's updateProfilePicture works for groups too. */
+export const setGroupPicture = async (sock: any, groupJid: string, media: any) =>
+	sock.updateProfilePicture(groupJid, media)
+
+/** Remove a group's picture. */
+export const removeGroupPicture = async (sock: any, groupJid: string) => sock.removeProfilePicture(groupJid)
+
+/** Profile picture URL of a contact or group. type 'image' = high resolution, 'preview' = low. */
+export const getProfilePicture = async (sock: any, jid: string, type: 'preview' | 'image' = 'image') =>
+	sock.profilePictureUrl(jid, type)
+
+/** One privacy setting at a time. Values: 'all' | 'contacts' | 'contact_blacklist' | 'none'
+ * (online also takes 'match_last_seen'; readreceipts takes 'all' | 'none'). */
+export const setLastSeenPrivacy = async (sock: any, value: string) => sock.updateLastSeenPrivacy(value)
+export const setOnlinePrivacy = async (sock: any, value: string) => sock.updateOnlinePrivacy(value)
+export const setProfilePicturePrivacy = async (sock: any, value: string) =>
+	sock.updateProfilePicturePrivacy(value)
+export const setStatusPrivacy = async (sock: any, value: string) => sock.updateStatusPrivacy(value)
+export const setReadReceiptsPrivacy = async (sock: any, value: string) =>
+	sock.updateReadReceiptsPrivacy(value)
+export const setGroupAddPrivacy = async (sock: any, value: string) => sock.updateGroupsAddPrivacy(value)
+export const setCallPrivacy = async (sock: any, value: string) => sock.updateCallPrivacy(value)
+export const setMessagesPrivacy = async (sock: any, value: string) => sock.updateMessagesPrivacy(value)
+/** Turn link previews off (true) or on (false) in your own messages. */
+export const setLinkPreviewsPrivacy = async (sock: any, disabled: boolean) =>
+	sock.updateDisableLinkPreviewsPrivacy(disabled)
+
+/** Short names for the batch privacy helpers. */
+export const setPrivacy = updatePrivacySettings
+export const getPrivacy = getPrivacySettings
+
+/** Status audience (who sees your status) is the status privacy setting:
+ * 'all' | 'contacts' | 'contact_blacklist' | 'none'. There is no separate
+ * distribution-mode method in this library or in upstream Baileys. */
+export const setStatusAudience = async (sock: any, value: string) => sock.updateStatusPrivacy(value)
+
+/** Disappearing-message timer info for one or more chats (seconds, 0 = off). */
+export const getDisappearingDuration = async (sock: any, ...jids: string[]) =>
+	sock.fetchDisappearingDuration(...jids)
+
+/** Meta AI bots available on this account. */
+export const getBotList = async (sock: any) => sock.getBotListV2()
+
+/** Subscribe to someone's online status (presence updates arrive as events). */
+export const subscribePresence = async (sock: any, jid: string) => sock.presenceSubscribe(jid)
+
+/** Create a WhatsApp call link. type 'audio' | 'video'; pass { startTime } (unix
+ * seconds) to schedule it. Returns the link token — the full link is
+ * https://call.whatsapp.com/<type>/<token>. */
+export const createCallLink = async (sock: any, type: 'audio' | 'video', event?: { startTime: number }) =>
+	sock.createCallLink(type, event)
+
 /** Save a simple JSON store to a file. */
 export const saveStoreToFile = async (filePath: string, store: any) => {
 	const data = typeof store?.toJSON === 'function' ? store.toJSON() : store
