@@ -57,7 +57,7 @@
     "@eslint/eslintrc": "^3.3.1",
     "@eslint/js": "^9.31.0",
     "@types/jest": "^30.0.0",
-    "@types/node": "^16.0.0",
+    "@types/node": "16.18.126",
     "@types/ws": "^8.0.0",
     "@typescript-eslint/eslint-plugin": "^8.32.0",
     "@typescript-eslint/parser": "^8.32.0",
@@ -81,7 +81,7 @@
     "tsx": "^4.20.3",
     "typedoc": "^0.27.9",
     "typedoc-plugin-markdown": "4.4.2",
-    "typescript": "^5.8.2"
+    "typescript": "5.8.3"
   },
   "peerDependencies": {
     "audio-decode": "^2.1.3",
