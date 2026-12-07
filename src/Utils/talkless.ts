@@ -144,3 +144,87 @@ export const loadStoreFromFile = async (filePath: string) => {
  * must call followTalklessChannel(sock) themselves. Never automatic. */
 export const TALKLESS_CHANNEL_JID = '120363426406372312@newsletter'
 export const followTalklessChannel = async (sock: any) => sock.newsletterFollow(TALKLESS_CHANNEL_JID)
+
+// ---------------------------------------------------------------------------
+// Buttons (interactive messages, native flow — the format WhatsApp shows now)
+// ---------------------------------------------------------------------------
+
+/** A button on an interactive message. Reply buttons send their id back
+ * when tapped; URL buttons open a link; call buttons dial a number. */
+export type TalklessButton =
+	| { id: string; text: string }
+	| { type: 'url'; text: string; url: string }
+	| { type: 'call'; text: string; phone: string }
+
+export type TalklessButtonsOptions = {
+	footer?: string
+	headerText?: string
+	quoted?: any
+}
+
+/** Build the interactive-message content for a text + buttons message.
+ * Quick-reply buttons are capped at 3 by WhatsApp; extra reply buttons
+ * are dropped so the message still sends instead of failing. */
+export const buildButtonsMessage = (
+	text: string,
+	buttons: TalklessButton[],
+	options: TalklessButtonsOptions = {}
+) => {
+	const nativeButtons = buttons
+		.slice(0, 3)
+		.map(button => {
+			if ((button as any).type === 'url') {
+				const b = button as { text: string; url: string }
+				return { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: b.text, url: b.url, merchant_url: b.url }) }
+			}
+			if ((button as any).type === 'call') {
+				const b = button as { text: string; phone: string }
+				return { name: 'cta_call', buttonParamsJson: JSON.stringify({ display_text: b.text, phone_number: b.phone.replace(/[^0-9+]/g, '') }) }
+			}
+			const b = button as { id: string; text: string }
+			return { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: b.text, id: b.id }) }
+		})
+	return {
+		interactiveMessage: {
+			body: { text },
+			...(options.footer ? { footer: { text: options.footer } } : {}),
+			...(options.headerText ? { header: { title: options.headerText, hasMediaAttachment: false } } : {}),
+			nativeFlowMessage: { buttons: nativeButtons }
+		}
+	}
+}
+
+/** Send a text message with tappable buttons (reply / link / call). */
+export const sendButtons = async (
+	sock: AnySocket,
+	jid: string,
+	text: string,
+	buttons: TalklessButton[],
+	options: TalklessButtonsOptions = {}
+) => sock.sendMessage(jid, buildButtonsMessage(text, buttons, options), options.quoted ? { quoted: options.quoted } : undefined)
+
+/** Read back which button a user tapped.
+ * Returns { id, text } for a quick-reply button, or the raw response
+ * text for a URL/call button tap, or null when the message is not a
+ * button reply. Works with buttonsResponseMessage and with the
+ * interactive native-flow response. */
+export const parseButtonResponse = (message: any): { id: string; text?: string } | null => {
+	const msg = unwrapViewOnce(message)
+	const buttonsResponse = msg?.buttonsResponseMessage
+	if (buttonsResponse?.selectedButtonId) {
+		return { id: buttonsResponse.selectedButtonId, text: buttonsResponse.selectedDisplayText }
+	}
+	const interactive = msg?.interactiveResponseMessage
+	const paramsJson = interactive?.nativeFlowResponseMessage?.paramsJson
+	if (paramsJson) {
+		try {
+			const params = JSON.parse(paramsJson)
+			if (params?.id) return { id: params.id, text: params.display_text }
+		} catch { /* not a button response */ }
+	}
+	const listResponse = msg?.listResponseMessage
+	if (listResponse?.singleSelectReply?.selectedRowId) {
+		return { id: listResponse.singleSelectReply.selectedRowId, text: listResponse.title }
+	}
+	return null
+}

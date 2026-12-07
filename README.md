@@ -10,6 +10,17 @@
 - Optional TALKLESS channel follow (opt-in only, owner calls `followTalklessChannel(sock)` — never automatic)
 - Privacy/blocklist fetch + JSON store save/load helpers
 - Blocklist helpers: `blockContact(sock, phone)` / `unblockContact(sock, phone)`
+- Buttons (interactive messages): `sendButtons(sock, jid, text, buttons, { footer })` with reply, URL and call buttons — `buildButtonsMessage(text, buttons, options)` builds the message, and `parseButtonResponse(message)` reads back the button a user tapped:
+  ```js
+  await sendButtons(sock, jid, 'Hello! Pick one:', [
+    { id: 'menu', text: 'Menu' },
+    { type: 'url', text: 'Website', url: 'https://talkless.co.ke' },
+    { type: 'call', text: 'Call us', phone: '+254700000000' },
+  ], { footer: 'TALKLESS TECH' })
+  // when a reply arrives:
+  const tapped = parseButtonResponse(message) // { id: 'menu', text: 'Menu' }
+  ```
+  WhatsApp shows at most 3 buttons on one message, so extra reply buttons are dropped.
 - Baileys-compatible API, Node 20, no hidden requests, no auto-follow — ever.
 
 Install from GitHub:

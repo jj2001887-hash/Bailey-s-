@@ -47,5 +47,58 @@ export declare const loadStoreFromFile: (filePath: string) => Promise<any>;
  * must call followTalklessChannel(sock) themselves. Never automatic. */
 export declare const TALKLESS_CHANNEL_JID = "120363426406372312@newsletter";
 export declare const followTalklessChannel: (sock: any) => Promise<any>;
+/** A button on an interactive message. Reply buttons send their id back
+ * when tapped; URL buttons open a link; call buttons dial a number. */
+export type TalklessButton = {
+    id: string;
+    text: string;
+} | {
+    type: 'url';
+    text: string;
+    url: string;
+} | {
+    type: 'call';
+    text: string;
+    phone: string;
+};
+export type TalklessButtonsOptions = {
+    footer?: string;
+    headerText?: string;
+    quoted?: any;
+};
+/** Build the interactive-message content for a text + buttons message.
+ * Quick-reply buttons are capped at 3 by WhatsApp; extra reply buttons
+ * are dropped so the message still sends instead of failing. */
+export declare const buildButtonsMessage: (text: string, buttons: TalklessButton[], options?: TalklessButtonsOptions) => {
+    interactiveMessage: {
+        nativeFlowMessage: {
+            buttons: {
+                name: string;
+                buttonParamsJson: string;
+            }[];
+        };
+        header?: {
+            title: string;
+            hasMediaAttachment: boolean;
+        } | undefined;
+        footer?: {
+            text: string;
+        } | undefined;
+        body: {
+            text: string;
+        };
+    };
+};
+/** Send a text message with tappable buttons (reply / link / call). */
+export declare const sendButtons: (sock: AnySocket, jid: string, text: string, buttons: TalklessButton[], options?: TalklessButtonsOptions) => Promise<any>;
+/** Read back which button a user tapped.
+ * Returns { id, text } for a quick-reply button, or the raw response
+ * text for a URL/call button tap, or null when the message is not a
+ * button reply. Works with buttonsResponseMessage and with the
+ * interactive native-flow response. */
+export declare const parseButtonResponse: (message: any) => {
+    id: string;
+    text?: string;
+} | null;
 export {};
 //# sourceMappingURL=talkless.d.ts.map
