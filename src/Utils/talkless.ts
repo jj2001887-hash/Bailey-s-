@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'fs/promises'
+import { prepareWAMessageMedia } from './messages'
 
 /**
  * TALKLESS TECH helpers for talkless-baileys.
@@ -11,6 +12,7 @@ type AnySocket = {
 	requestPairingCode: (phoneNumber: string, customPairingCode?: string) => Promise<string>
 	sendReceipt: (jid: string, participant: string | undefined, messageIds: string[], type: string) => Promise<void>
 	sendMessage: (jid: string, content: any, options?: any) => Promise<any>
+	waUploadToServer?: (stream: any, options: any) => Promise<any>
 }
 
 type StatusKey = {
@@ -248,6 +250,8 @@ export type TalklessButtonsOptions = {
 	footer?: string
 	headerText?: string
 	quoted?: any
+	/** Prepared imageMessage (from prepareWAMessageMedia) for an IMAGE-header legacy buttons message. */
+	imageMessage?: any
 }
 
 /** Build the interactive-message content for a text + buttons message.
@@ -332,10 +336,30 @@ export const buildLegacyButtonsMessage = (
 		buttonsMessage: {
 			contentText: text,
 			...(options.footer ? { footerText: options.footer } : {}),
-			headerType: 1,
+			// IMAGE header (4) is the format other talkless bots send for
+			// their menus — the one that still renders green quick-reply
+			// buttons. Plain text uses the EMPTY header (1).
+			headerType: options.imageMessage ? 4 : 1,
+			...(options.imageMessage ? { imageMessage: options.imageMessage } : {}),
 			buttons: legacyButtons
 		}
 	}
+}
+
+/**
+ * Send a legacy ButtonsMessage with an IMAGE header — the menu format other
+ * talkless bots (wolfsocket) use, with the picture on top and green
+ * quick-reply buttons underneath. Uploads the image first, then sends.
+ */
+export const sendLegacyButtonsWithImage = async (
+	sock: AnySocket,
+	jid: string,
+	{ image, text, buttons, footer }: { image: any; text: string; buttons: TalklessButton[]; footer?: string },
+	options: TalklessButtonsOptions = {}
+) => {
+	if (!sock.waUploadToServer) throw new Error('socket has no media upload function')
+	const { imageMessage } = await prepareWAMessageMedia({ image }, { upload: sock.waUploadToServer })
+	return sock.sendMessage(jid, buildLegacyButtonsMessage(text, buttons, { footer, imageMessage }), options.quoted ? { quoted: options.quoted } : undefined)
 }
 
 /** Send a text message with legacy-format tappable buttons (reply / link / call). */

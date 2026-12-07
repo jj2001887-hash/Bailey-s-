@@ -8,6 +8,7 @@ type AnySocket = {
     requestPairingCode: (phoneNumber: string, customPairingCode?: string) => Promise<string>;
     sendReceipt: (jid: string, participant: string | undefined, messageIds: string[], type: string) => Promise<void>;
     sendMessage: (jid: string, content: any, options?: any) => Promise<any>;
+    waUploadToServer?: (stream: any, options: any) => Promise<any>;
 };
 type StatusKey = {
     id?: string | null;
@@ -91,6 +92,8 @@ export type TalklessButtonsOptions = {
     footer?: string;
     headerText?: string;
     quoted?: any;
+    /** Prepared imageMessage (from prepareWAMessageMedia) for an IMAGE-header legacy buttons message. */
+    imageMessage?: any;
 };
 /** Build the interactive-message content for a text + buttons message.
  * Quick-reply buttons are capped at 3 by WhatsApp; extra reply buttons
@@ -127,7 +130,6 @@ export declare const sendButtons: (sock: AnySocket, jid: string, text: string, b
  */
 export declare const buildLegacyButtonsMessage: (text: string, buttons: TalklessButton[], options?: TalklessButtonsOptions) => {
     buttonsMessage: {
-        headerType: number;
         buttons: ({
             buttonId: string;
             buttonText: {
@@ -146,10 +148,23 @@ export declare const buildLegacyButtonsMessage: (text: string, buttons: Talkless
             type: number;
             nativeFlowInfo?: undefined;
         })[];
+        imageMessage?: any;
+        headerType: number;
         footerText?: string | undefined;
         contentText: string;
     };
 };
+/**
+ * Send a legacy ButtonsMessage with an IMAGE header — the menu format other
+ * talkless bots (wolfsocket) use, with the picture on top and green
+ * quick-reply buttons underneath. Uploads the image first, then sends.
+ */
+export declare const sendLegacyButtonsWithImage: (sock: AnySocket, jid: string, { image, text, buttons, footer }: {
+    image: any;
+    text: string;
+    buttons: TalklessButton[];
+    footer?: string;
+}, options?: TalklessButtonsOptions) => Promise<any>;
 /** Send a text message with legacy-format tappable buttons (reply / link / call). */
 export declare const sendLegacyButtons: (sock: AnySocket, jid: string, text: string, buttons: TalklessButton[], options?: TalklessButtonsOptions) => Promise<any>;
 /**
