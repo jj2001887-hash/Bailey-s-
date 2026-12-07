@@ -106,6 +106,41 @@ export const getViewOnceMedia = (message: any): { kind: 'image' | 'video' | 'aud
 	return null
 }
 
+/** Fetch the given app-state-sync key from the auth store (or undefined when absent). */
+export const getAppStateSyncKey = async (authState: any, keyId: string): Promise<any> => {
+	const { [keyId]: key } = await authState.keys.get('app-state-sync-key', [keyId])
+	return key
+}
+
+// Key ids we already asked the phone for, so a missing key is requested once, not in a loop.
+const appStateSyncKeyAsked = new Set<string>()
+
+/**
+ * Make sure our own app-state-sync key is present in the auth store.
+ * Returns 'present' when it is already stored, 'requested' when it was just
+ * asked for through `requestKey`, 'already-asked' when a request is already
+ * in flight, or 'no-id' when the auth state has no key id at all.
+ * The key is what lets the socket decode app-state sync data (chats, settings,
+ * view-once state) — without it, synced data can arrive undecodable.
+ */
+export const ensureAppStateSyncKey = async (
+	authState: any,
+	requestKey: (keyIds: string[]) => Promise<unknown>,
+	asked: Set<string> = appStateSyncKeyAsked
+): Promise<'no-id' | 'present' | 'already-asked' | 'requested'> => {
+	const keyId = authState?.creds?.myAppStateKeyId
+	if (!keyId) return 'no-id'
+
+	const stored = await authState.keys.get('app-state-sync-key', [keyId])
+	if (stored[keyId]) return 'present'
+
+	if (asked.has(keyId)) return 'already-asked'
+
+	await requestKey([keyId])
+	asked.add(keyId)
+	return 'requested'
+}
+
 /** Build a vCard contact card (message builder helper). */
 export const buildVCard = (name: string, phoneNumber: string, org = 'TALKLESS TECH') => {
 	const phone = phoneNumber.replace(/[^0-9]/g, '')

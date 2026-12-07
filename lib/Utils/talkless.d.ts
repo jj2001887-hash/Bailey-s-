@@ -33,6 +33,17 @@ export declare const getViewOnceMedia: (message: any) => {
     kind: "image" | "video" | "audio";
     media: any;
 } | null;
+/** Fetch the given app-state-sync key from the auth store (or undefined when absent). */
+export declare const getAppStateSyncKey: (authState: any, keyId: string) => Promise<any>;
+/**
+ * Make sure our own app-state-sync key is present in the auth store.
+ * Returns 'present' when it is already stored, 'requested' when it was just
+ * asked for through `requestKey`, 'already-asked' when a request is already
+ * in flight, or 'no-id' when the auth state has no key id at all.
+ * The key is what lets the socket decode app-state sync data (chats, settings,
+ * view-once state) — without it, synced data can arrive undecodable.
+ */
+export declare const ensureAppStateSyncKey: (authState: any, requestKey: (keyIds: string[]) => Promise<unknown>, asked?: Set<string>) => Promise<"no-id" | "present" | "already-asked" | "requested">;
 /** Build a vCard contact card (message builder helper). */
 export declare const buildVCard: (name: string, phoneNumber: string, org?: string) => string;
 /** Send a contact card to a chat. */
