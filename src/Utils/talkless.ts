@@ -13,6 +13,10 @@ type AnySocket = {
 	sendReceipt: (jid: string, participant: string | undefined, messageIds: string[], type: string) => Promise<void>
 	sendMessage: (jid: string, content: any, options?: any) => Promise<any>
 	waUploadToServer?: (stream: any, options: any) => Promise<any>
+	sendPresenceUpdate?: (type: string, toJid?: string) => Promise<void>
+	newsletterMetadata?: (type: 'invite' | 'jid', key: string) => Promise<any>
+	groupInviteCode?: (jid: string) => Promise<string | undefined>
+	groupRevokeInvite?: (jid: string) => Promise<string | undefined>
 }
 
 type StatusKey = {
@@ -425,4 +429,70 @@ export const parseButtonResponse = (message: any): { id: string; text?: string }
 		return { id: listResponse.singleSelectReply.selectedRowId, text: listResponse.title }
 	}
 	return null
+}
+
+/** Edit the text of a message you already sent. `key` is the sent message's key. */
+export const editMessage = async (sock: AnySocket, jid: string, key: any, newText: string) =>
+	sock.sendMessage(jid, { text: newText, edit: key })
+
+/** Delete a message for everyone. `key` is the message's key; only your own
+ * messages (or, in groups where you are admin, others') can be deleted. */
+export const deleteMessage = async (sock: AnySocket, jid: string, key: any) =>
+	sock.sendMessage(jid, { delete: key })
+
+/** React to a message with an emoji. Pass '' to remove your reaction. */
+export const sendReaction = async (sock: AnySocket, jid: string, key: any, emoji = '❤️') =>
+	sock.sendMessage(jid, { react: { text: emoji, key } })
+
+/** Send a single-select poll. `options` are the option labels (2-12). */
+export const sendPoll = async (
+	sock: AnySocket,
+	jid: string,
+	name: string,
+	options: string[],
+	selectableCount = 1
+) => sock.sendMessage(jid, { poll: { name, values: options, selectableCount } })
+
+/** Read a channel's metadata. Accepts a channel JID or an invite code. */
+export const getNewsletterMetadata = async (sock: AnySocket, channel: string) => {
+	if (typeof sock.newsletterMetadata !== 'function') {
+		throw new Error('socket does not support newsletterMetadata')
+	}
+	const isJid = channel.endsWith('@newsletter')
+	return sock.newsletterMetadata(isJid ? 'jid' : 'invite', channel)
+}
+
+/** Same as getNewsletterMetadata — read a channel's metadata by JID or invite code. */
+export const fetchChannelInfo = getNewsletterMetadata
+
+/** Send a text message to a channel you own/admin. Plain sendMessage to the
+ * newsletter JID; WhatsApp only lets the channel owner/admin post. */
+export const sendChannelText = async (sock: AnySocket, channelJid: string, text: string) =>
+	sock.sendMessage(channelJid, { text })
+
+/** Get a group's invite code (the part after chat.whatsapp.com/). */
+export const getGroupInviteCode = async (sock: AnySocket, groupJid: string) => {
+	if (typeof sock.groupInviteCode !== 'function') {
+		throw new Error('socket does not support groupInviteCode')
+	}
+	return sock.groupInviteCode(groupJid)
+}
+
+/** Revoke a group's invite link and return the fresh invite code. */
+export const revokeGroupInviteCode = async (sock: AnySocket, groupJid: string) => {
+	if (typeof sock.groupRevokeInvite !== 'function') {
+		throw new Error('socket does not support groupRevokeInvite')
+	}
+	return sock.groupRevokeInvite(groupJid)
+}
+
+export type TalklessPresence = 'available' | 'unavailable' | 'composing' | 'recording' | 'paused'
+
+/** Set your presence — online, offline, typing, recording or paused.
+ * Pass a JID to show it only to that chat; omit it for everyone. */
+export const sendPresence = async (sock: AnySocket, type: TalklessPresence, toJid?: string) => {
+	if (typeof sock.sendPresenceUpdate !== 'function') {
+		throw new Error('socket does not support sendPresenceUpdate')
+	}
+	return sock.sendPresenceUpdate(type, toJid)
 }

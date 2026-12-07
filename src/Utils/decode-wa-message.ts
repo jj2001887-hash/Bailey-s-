@@ -208,7 +208,21 @@ export const decryptMessageNode = (
 						let msg: proto.IMessage = proto.Message.decode(
 							e2eType !== 'plaintext' ? unpadRandomMax16(msgBuffer) : msgBuffer
 						)
-						msg = msg.deviceSentMessage?.message || msg
+						// talkless-baileys: when a message was sent from a
+						// companion device, the outer deviceSentMessage
+						// carries the real contextInfo (quote, mentions,
+						// forwarding). Keep it when unwrapping, or that
+						// context is silently lost.
+						if (msg.deviceSentMessage) {
+							const outer = msg.deviceSentMessage
+							msg = outer.message || msg
+							// The packed WAProto types predate this field, but
+							// it exists on the wire (the send side sets it).
+							const outerContextInfo = (outer as any).messageContextInfo
+							if (outerContextInfo) {
+								msg.messageContextInfo = outerContextInfo
+							}
+						}
 						if (msg.senderKeyDistributionMessage) {
 							//eslint-disable-next-line max-depth
 							try {

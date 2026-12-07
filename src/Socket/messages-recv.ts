@@ -864,24 +864,32 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 							}
 						})
 					} else {
-						// no type in the receipt => message delivered
+						// talkless-baileys: no delivery receipt is sent for
+						// ordinary incoming messages (upstream v7 behaviour —
+						// WhatsApp bans accounts that send delivery ACKs).
+						// Receipts are still sent for peer messages and for
+						// our own messages from another device: those are
+						// protocol/sync acks, not delivery acks.
 						let type: MessageReceiptType = undefined
 						let participant = msg.key.participant
+						let isSyncAck = false
 						if (category === 'peer') {
 							// special peer message
 							type = 'peer_msg'
+							isSyncAck = true
 						} else if (msg.key.fromMe) {
 							// message was sent by us from a different device
 							type = 'sender'
+							isSyncAck = true
 							// need to specially handle this case
 							if (isJidUser(msg.key.remoteJid!)) {
 								participant = author
 							}
-						} else if (!sendActiveReceipts) {
-							type = 'inactive'
 						}
 
-						await sendReceipt(msg.key.remoteJid!, participant!, [msg.key.id!], type)
+						if (isSyncAck) {
+							await sendReceipt(msg.key.remoteJid!, participant!, [msg.key.id!], type)
+						}
 
 						// send ack for history message
 						const isAnyHistoryMsg = getHistoryMsg(msg.message!)

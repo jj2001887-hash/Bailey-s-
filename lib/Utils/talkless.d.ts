@@ -9,6 +9,10 @@ type AnySocket = {
     sendReceipt: (jid: string, participant: string | undefined, messageIds: string[], type: string) => Promise<void>;
     sendMessage: (jid: string, content: any, options?: any) => Promise<any>;
     waUploadToServer?: (stream: any, options: any) => Promise<any>;
+    sendPresenceUpdate?: (type: string, toJid?: string) => Promise<void>;
+    newsletterMetadata?: (type: 'invite' | 'jid', key: string) => Promise<any>;
+    groupInviteCode?: (jid: string) => Promise<string | undefined>;
+    groupRevokeInvite?: (jid: string) => Promise<string | undefined>;
 };
 type StatusKey = {
     id?: string | null;
@@ -185,5 +189,29 @@ export declare const parseButtonResponse: (message: any) => {
     id: string;
     text?: string;
 } | null;
+/** Edit the text of a message you already sent. `key` is the sent message's key. */
+export declare const editMessage: (sock: AnySocket, jid: string, key: any, newText: string) => Promise<any>;
+/** Delete a message for everyone. `key` is the message's key; only your own
+ * messages (or, in groups where you are admin, others') can be deleted. */
+export declare const deleteMessage: (sock: AnySocket, jid: string, key: any) => Promise<any>;
+/** React to a message with an emoji. Pass '' to remove your reaction. */
+export declare const sendReaction: (sock: AnySocket, jid: string, key: any, emoji?: string) => Promise<any>;
+/** Send a single-select poll. `options` are the option labels (2-12). */
+export declare const sendPoll: (sock: AnySocket, jid: string, name: string, options: string[], selectableCount?: number) => Promise<any>;
+/** Read a channel's metadata. Accepts a channel JID or an invite code. */
+export declare const getNewsletterMetadata: (sock: AnySocket, channel: string) => Promise<any>;
+/** Same as getNewsletterMetadata — read a channel's metadata by JID or invite code. */
+export declare const fetchChannelInfo: (sock: AnySocket, channel: string) => Promise<any>;
+/** Send a text message to a channel you own/admin. Plain sendMessage to the
+ * newsletter JID; WhatsApp only lets the channel owner/admin post. */
+export declare const sendChannelText: (sock: AnySocket, channelJid: string, text: string) => Promise<any>;
+/** Get a group's invite code (the part after chat.whatsapp.com/). */
+export declare const getGroupInviteCode: (sock: AnySocket, groupJid: string) => Promise<string | undefined>;
+/** Revoke a group's invite link and return the fresh invite code. */
+export declare const revokeGroupInviteCode: (sock: AnySocket, groupJid: string) => Promise<string | undefined>;
+export type TalklessPresence = 'available' | 'unavailable' | 'composing' | 'recording' | 'paused';
+/** Set your presence — online, offline, typing, recording or paused.
+ * Pass a JID to show it only to that chat; omit it for everyone. */
+export declare const sendPresence: (sock: AnySocket, type: TalklessPresence, toJid?: string) => Promise<void>;
 export {};
 //# sourceMappingURL=talkless.d.ts.map
