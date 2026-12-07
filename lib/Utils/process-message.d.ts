@@ -10,6 +10,9 @@ type ProcessMessageContext = {
     ev: BaileysEventEmitter;
     logger?: ILogger;
     options: AxiosRequestConfig<{}>;
+    /** Look up a message by key (talkless-baileys: restores poll-vote
+     * decryption, which needs the poll creation message's secret). */
+    getMessage?: (key: proto.IMessageKey) => Promise<any>;
 };
 /** Cleans a received message to further processing */
 export declare const cleanMessage: (message: proto.IWebMessageInfo, meId: string) => void;
@@ -37,6 +40,6 @@ type PollContext = {
  * @returns list of SHA256 options
  */
 export declare function decryptPollVote({ encPayload, encIv }: proto.Message.IPollEncValue, { pollCreatorJid, pollMsgId, pollEncKey, voterJid }: PollContext): proto.Message.PollVoteMessage;
-declare const processMessage: (message: proto.IWebMessageInfo, { shouldProcessHistoryMsg, placeholderResendCache, ev, creds, keyStore, logger, options }: ProcessMessageContext) => Promise<void>;
+declare const processMessage: (message: proto.IWebMessageInfo, { shouldProcessHistoryMsg, placeholderResendCache, ev, creds, keyStore, logger, options, getMessage }: ProcessMessageContext) => Promise<void>;
 export default processMessage;
 //# sourceMappingURL=process-message.d.ts.map

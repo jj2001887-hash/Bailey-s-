@@ -15,7 +15,7 @@ import { WAMessageStubType } from '../Types'
 import { getContentType, normalizeMessageContent } from '../Utils/messages'
 import { areJidsSameUser, isJidBroadcast, isJidStatusBroadcast, jidNormalizedUser } from '../WABinary'
 import { aesDecryptGCM, hmacSign } from './crypto'
-import { toNumber } from './generics'
+import { getKeyAuthor, toNumber } from './generics'
 import { downloadAndProcessHistorySyncNotification } from './history'
 import type { ILogger } from './logger'
 
@@ -27,6 +27,9 @@ type ProcessMessageContext = {
 	ev: BaileysEventEmitter
 	logger?: ILogger
 	options: AxiosRequestConfig<{}>
+	/** Look up a message by key (talkless-baileys: restores poll-vote
+	 * decryption, which needs the poll creation message's secret). */
+	getMessage?: (key: proto.IMessageKey) => Promise<any>
 }
 
 const REAL_MSG_STUB_TYPES = new Set([
@@ -145,7 +148,7 @@ export function decryptPollVote(
 
 const processMessage = async (
 	message: proto.IWebMessageInfo,
-	{ shouldProcessHistoryMsg, placeholderResendCache, ev, creds, keyStore, logger, options }: ProcessMessageContext
+	{ shouldProcessHistoryMsg, placeholderResendCache, ev, creds, keyStore, logger, options, getMessage }: ProcessMessageContext
 ) => {
 	const meId = creds.me!.id
 	const { accountSettings } = creds
@@ -429,55 +432,53 @@ const processMessage = async (
 				emitGroupRequestJoin(participant, action, method)
 				break
 		}
-	} /*  else if(content?.pollUpdateMessage) {
+	} else if (content?.pollUpdateMessage) {
+		// talkless-baileys: poll votes were dropped upstream (this block was
+		// commented out), so no vote ever reached messages.update. Restore
+		// it: decrypt the vote with the poll creation message's secret and
+		// emit it, so the bot can answer menu-poll taps.
 		const creationMsgKey = content.pollUpdateMessage.pollCreationMessageKey!
-		// we need to fetch the poll creation message to get the poll enc key
-		// TODO: make standalone, remove getMessage reference
-		// TODO: Remove entirely
-		const pollMsg = await getMessage(creationMsgKey)
-		if(pollMsg) {
-			const meIdNormalised = jidNormalizedUser(meId)
-			const pollCreatorJid = getKeyAuthor(creationMsgKey, meIdNormalised)
-			const voterJid = getKeyAuthor(message.key, meIdNormalised)
-			const pollEncKey = pollMsg.messageContextInfo?.messageSecret!
-
-			try {
-				const voteMsg = decryptPollVote(
-					content.pollUpdateMessage.vote!,
-					{
-						pollEncKey,
-						pollCreatorJid,
-						pollMsgId: creationMsgKey.id!,
-						voterJid,
-					}
-				)
-				ev.emit('messages.update', [
-					{
-						key: creationMsgKey,
-						update: {
-							pollUpdates: [
-								{
-									pollUpdateMessageKey: message.key,
-									vote: voteMsg,
-									senderTimestampMs: (content.pollUpdateMessage.senderTimestampMs! as Long).toNumber(),
-								}
-							]
-						}
-					}
-				])
-			} catch(err) {
-				logger?.warn(
-					{ err, creationMsgKey },
-					'failed to decrypt poll vote'
-				)
-			}
+		if (!getMessage) {
+			logger?.warn({ creationMsgKey }, 'no getMessage, cannot decrypt poll vote')
 		} else {
-			logger?.warn(
-				{ creationMsgKey },
-				'poll creation message not found, cannot decrypt update'
-			)
+			const pollMsg = await getMessage(creationMsgKey)
+			if (pollMsg?.messageContextInfo?.messageSecret) {
+				const meIdNormalised = jidNormalizedUser(meId)
+				const pollCreatorJid = getKeyAuthor(creationMsgKey, meIdNormalised)
+				const voterJid = getKeyAuthor(message.key, meIdNormalised)
+				const pollEncKey = pollMsg.messageContextInfo.messageSecret
+				try {
+					const voteMsg = decryptPollVote(
+						content.pollUpdateMessage.vote!,
+						{
+							pollEncKey,
+							pollCreatorJid,
+							pollMsgId: creationMsgKey.id!,
+							voterJid,
+						}
+					)
+					ev.emit('messages.update', [
+						{
+							key: creationMsgKey,
+							update: {
+								pollUpdates: [
+									{
+										pollUpdateMessageKey: message.key,
+										vote: voteMsg,
+										senderTimestampMs: (content.pollUpdateMessage.senderTimestampMs! as Long).toNumber(),
+									}
+								]
+							}
+						}
+					])
+				} catch (err) {
+					logger?.warn({ err, creationMsgKey }, 'failed to decrypt poll vote')
+				}
+			} else {
+				logger?.warn({ creationMsgKey }, 'poll creation message not found, cannot decrypt update')
+			}
 		}
-		} */
+	}
 
 	if (Object.keys(chat).length > 1) {
 		ev.emit('chats.update', [chat])
