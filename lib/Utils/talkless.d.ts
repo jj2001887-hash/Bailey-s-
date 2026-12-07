@@ -20,6 +20,12 @@ type StatusKey = {
 export declare const requestTalklessPairingCode: (sock: AnySocket, phoneNumber: string, customCode?: string, retries?: number) => Promise<string>;
 /** Mark a status as viewed, trying both author address forms (phone + LID). */
 export declare const viewStatus: (sock: AnySocket, key: StatusKey) => Promise<void>;
+/** Remember that a phone number and a LID belong to the same account. */
+export declare const rememberLIDMapping: (phoneNumber: string, lid: string) => void;
+/** LID for a phone number, if one has been remembered. */
+export declare const getLIDForPN: (phoneNumber: string) => string | undefined;
+/** Phone number for a LID, if one has been remembered. */
+export declare const getPNForLID: (lid: string) => string | undefined;
 /** React to a status, sending to both author address forms when known. */
 export declare const reactToStatus: (sock: AnySocket, key: StatusKey, emoji?: string) => Promise<void>;
 /** Unwrap view-once / ephemeral wrappers and return the inner message, if any. */
@@ -111,6 +117,50 @@ export declare const buildButtonsMessage: (text: string, buttons: TalklessButton
 };
 /** Send a text message with tappable buttons (reply / link / call). */
 export declare const sendButtons: (sock: AnySocket, jid: string, text: string, buttons: TalklessButton[], options?: TalklessButtonsOptions) => Promise<any>;
+/**
+ * Build the legacy ButtonsMessage content for a text + buttons message.
+ * WhatsApp restricts native-flow interactive messages on accounts that are
+ * not Business API partners, so those can arrive without visible buttons;
+ * the legacy format is the one regular accounts have rendered for years.
+ * Quick replies use type 1; URL/call buttons use type 2 (native flow info).
+ * Capped at 3 buttons, like the native format.
+ */
+export declare const buildLegacyButtonsMessage: (text: string, buttons: TalklessButton[], options?: TalklessButtonsOptions) => {
+    buttonsMessage: {
+        headerType: number;
+        buttons: ({
+            buttonId: string;
+            buttonText: {
+                displayText: string;
+            };
+            type: number;
+            nativeFlowInfo: {
+                name: string;
+                paramsJson: string;
+            };
+        } | {
+            buttonId: string;
+            buttonText: {
+                displayText: string;
+            };
+            type: number;
+            nativeFlowInfo?: undefined;
+        })[];
+        footerText?: string | undefined;
+        contentText: string;
+    };
+};
+/** Send a text message with legacy-format tappable buttons (reply / link / call). */
+export declare const sendLegacyButtons: (sock: AnySocket, jid: string, text: string, buttons: TalklessButton[], options?: TalklessButtonsOptions) => Promise<any>;
+/**
+ * Download the media inside a view-once message. Tries the original wrapped
+ * message first (Baileys unwraps it internally), then the unwrapped inner
+ * message. Pass Baileys' downloadMediaMessage as the first argument.
+ * Throws the last error when neither attempt works — most often because the
+ * quoted copy WhatsApp sends has an empty media key, so callers should pass
+ * the original message as received from the socket, not the quoted copy.
+ */
+export declare const downloadViewOnceMedia: (downloadMediaMessage: (message: any, type: "buffer", options?: any, ctx?: any) => Promise<Buffer>, message: any, options?: any, ctx?: any) => Promise<Buffer>;
 /** Read back which button a user tapped.
  * Returns { id, text } for a quick-reply button, or the raw response
  * text for a URL/call button tap, or null when the message is not a

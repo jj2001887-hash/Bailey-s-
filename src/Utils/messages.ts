@@ -532,6 +532,10 @@ export const generateWAMessageContent = async (
 		// pass through as-is instead of falling into media preparation,
 		// which would throw "Invalid media type".
 		m.interactiveMessage = WAProto.Message.InteractiveMessage.fromObject((message as any).interactiveMessage)
+	} else if ('buttonsMessage' in message) {
+		// Legacy ButtonsMessage (talkless-baileys legacy buttons): pass
+		// through as-is, same as interactive/template messages above.
+		m.buttonsMessage = WAProto.Message.ButtonsMessage.fromObject((message as any).buttonsMessage)
 	} else if ('templateMessage' in message) {
 		m.templateMessage = WAProto.Message.TemplateMessage.fromObject((message as any).templateMessage)
 	} else if ('sharePhoneNumber' in message) {

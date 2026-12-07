@@ -53,6 +53,34 @@ export const viewStatus = async (sock: AnySocket, key: StatusKey) => {
 	)
 }
 
+// Phone-number <-> LID mapping. The packed WAProto in this fork has no
+// remoteJidAlt / participantAlt fields on MessageKey, so the wire never
+// populates them and the socket cannot fill them in. The bot can remember
+// mappings itself instead — from `chats.phoneNumberShare` events and from a
+// message key's senderPn / senderLid fields — and look them up when it
+// builds status keys for viewStatus / reactToStatus.
+const pnToLid = new Map<string, string>()
+const lidToPn = new Map<string, string>()
+
+const digitsOnly = (value: string) => value.replace(/[^0-9]/g, '')
+
+/** Remember that a phone number and a LID belong to the same account. */
+export const rememberLIDMapping = (phoneNumber: string, lid: string) => {
+	const pn = digitsOnly(phoneNumber || '')
+	const cleanLid = digitsOnly(lid || '')
+	if (!pn || !cleanLid) return
+	pnToLid.set(pn, cleanLid)
+	lidToPn.set(cleanLid, pn)
+}
+
+/** LID for a phone number, if one has been remembered. */
+export const getLIDForPN = (phoneNumber: string): string | undefined =>
+	pnToLid.get(digitsOnly(phoneNumber || ''))
+
+/** Phone number for a LID, if one has been remembered. */
+export const getPNForLID = (lid: string): string | undefined =>
+	lidToPn.get(digitsOnly(lid || ''))
+
 /** React to a status, sending to both author address forms when known. */
 export const reactToStatus = async (sock: AnySocket, key: StatusKey, emoji = '❤️') => {
 	if (!key?.id) return
@@ -262,6 +290,92 @@ export const sendButtons = async (
 	buttons: TalklessButton[],
 	options: TalklessButtonsOptions = {}
 ) => sock.sendMessage(jid, buildButtonsMessage(text, buttons, options), options.quoted ? { quoted: options.quoted } : undefined)
+
+/**
+ * Build the legacy ButtonsMessage content for a text + buttons message.
+ * WhatsApp restricts native-flow interactive messages on accounts that are
+ * not Business API partners, so those can arrive without visible buttons;
+ * the legacy format is the one regular accounts have rendered for years.
+ * Quick replies use type 1; URL/call buttons use type 2 (native flow info).
+ * Capped at 3 buttons, like the native format.
+ */
+export const buildLegacyButtonsMessage = (
+	text: string,
+	buttons: TalklessButton[],
+	options: TalklessButtonsOptions = {}
+) => {
+	const legacyButtons = buttons
+		.slice(0, 3)
+		.map(button => {
+			if ((button as any).type === 'url') {
+				const b = button as { text: string; url: string }
+				return {
+					buttonId: `url:${b.url}`,
+					buttonText: { displayText: b.text },
+					type: 2,
+					nativeFlowInfo: { name: 'cta_url', paramsJson: JSON.stringify({ display_text: b.text, url: b.url, merchant_url: b.url }) }
+				}
+			}
+			if ((button as any).type === 'call') {
+				const b = button as { text: string; phone: string }
+				return {
+					buttonId: `call:${b.phone}`,
+					buttonText: { displayText: b.text },
+					type: 2,
+					nativeFlowInfo: { name: 'cta_call', paramsJson: JSON.stringify({ display_text: b.text, phone_number: b.phone.replace(/[^0-9+]/g, '') }) }
+				}
+			}
+			const b = button as { id: string; text: string }
+			return { buttonId: b.id, buttonText: { displayText: b.text }, type: 1 }
+		})
+	return {
+		buttonsMessage: {
+			contentText: text,
+			...(options.footer ? { footerText: options.footer } : {}),
+			headerType: 1,
+			buttons: legacyButtons
+		}
+	}
+}
+
+/** Send a text message with legacy-format tappable buttons (reply / link / call). */
+export const sendLegacyButtons = async (
+	sock: AnySocket,
+	jid: string,
+	text: string,
+	buttons: TalklessButton[],
+	options: TalklessButtonsOptions = {}
+) => sock.sendMessage(jid, buildLegacyButtonsMessage(text, buttons, options), options.quoted ? { quoted: options.quoted } : undefined)
+
+/**
+ * Download the media inside a view-once message. Tries the original wrapped
+ * message first (Baileys unwraps it internally), then the unwrapped inner
+ * message. Pass Baileys' downloadMediaMessage as the first argument.
+ * Throws the last error when neither attempt works — most often because the
+ * quoted copy WhatsApp sends has an empty media key, so callers should pass
+ * the original message as received from the socket, not the quoted copy.
+ */
+export const downloadViewOnceMedia = async (
+	downloadMediaMessage: (message: any, type: 'buffer', options?: any, ctx?: any) => Promise<Buffer>,
+	message: any,
+	options: any = {},
+	ctx?: any
+): Promise<Buffer> => {
+	let lastError: any
+	const attempts = [message]
+	const inner = unwrapViewOnce(message?.message)
+	if (inner && inner !== message?.message) {
+		attempts.push({ ...message, message: inner })
+	}
+	for (const attempt of attempts) {
+		try {
+			return await downloadMediaMessage(attempt, 'buffer', options, ctx)
+		} catch (e) {
+			lastError = e
+		}
+	}
+	throw lastError
+}
 
 /** Read back which button a user tapped.
  * Returns { id, text } for a quick-reply button, or the raw response
