@@ -1,6 +1,6 @@
 import { Boom } from '@hapi/boom'
 import axios, { type AxiosRequestConfig } from 'axios'
-import { exec } from 'child_process'
+import { execFile } from 'child_process'
 import * as Crypto from 'crypto'
 import { once } from 'events'
 import { createReadStream, createWriteStream, promises as fs, WriteStream } from 'fs'
@@ -114,7 +114,7 @@ export async function getMediaKeys(
 	}
 }
 
-/** Extracts video thumb using FFMPEG */
+/** Extracts video thumb using FFMPEG. Paths are passed as separate argv entries, never pasted into a shell string. */
 const extractVideoThumb = async (
 	path: string,
 	destPath: string,
@@ -122,14 +122,17 @@ const extractVideoThumb = async (
 	size: { width: number; height: number }
 ) =>
 	new Promise<void>((resolve, reject) => {
-		const cmd = `ffmpeg -ss ${time} -i ${path} -y -vf scale=${size.width}:-1 -vframes 1 -f image2 ${destPath}`
-		exec(cmd, err => {
-			if (err) {
-				reject(err)
-			} else {
-				resolve()
+		execFile(
+			'ffmpeg',
+			['-ss', time, '-i', path, '-y', '-vf', `scale=${size.width}:-1`, '-vframes', '1', '-f', 'image2', destPath],
+			err => {
+				if (err) {
+					reject(err)
+				} else {
+					resolve()
+				}
 			}
-		})
+		)
 	})
 
 export const extractImageThumb = async (bufferOrFilePath: Readable | Buffer | string, width = 32) => {
@@ -511,11 +514,17 @@ export const downloadContentFromMessage = async (
  * Decrypts and downloads an AES256-CBC encrypted file given the keys.
  * Assumes the SHA256 of the plaintext is appended to the end of the ciphertext
  * */
+/** WhatsApp appends a 10-byte truncated HMAC-SHA256 to every encrypted media file. */
+const MEDIA_MAC_BYTES = 10
+
 export const downloadEncryptedContent = async (
 	downloadUrl: string,
-	{ cipherKey, iv }: MediaDecryptionKeyInfo,
+	{ cipherKey, iv, macKey }: MediaDecryptionKeyInfo,
 	{ startByte, endByte, options }: MediaDownloadOptions = {}
 ) => {
+	// The MAC can only be checked on a full download: a byte range has no
+	// complete trailing MAC to compare against.
+	const verifyMac = !startByte && !endByte && !!macKey
 	let bytesFetched = 0
 	let startChunk = 0
 	let firstBlockIsIV = false
@@ -555,6 +564,12 @@ export const downloadEncryptedContent = async (
 
 	let aes: Crypto.Decipher
 
+	// HMAC over the IV + ciphertext, checked against the trailing MAC bytes
+	// once the stream ends. The last MEDIA_MAC_BYTES of the stream are the
+	// MAC itself, so they are held back from decryption until verified.
+	const hmac = verifyMac ? Crypto.createHmac('sha256', macKey!).update(iv) : undefined
+	let macTail = Buffer.alloc(0)
+
 	const pushBytes = (bytes: Buffer, push: (bytes: Buffer) => void) => {
 		if (startByte || endByte) {
 			const start = bytesFetched >= startByte! ? undefined : Math.max(startByte! - bytesFetched, 0)
@@ -570,7 +585,22 @@ export const downloadEncryptedContent = async (
 
 	const output = new Transform({
 		transform(chunk, _, callback) {
-			let data = Buffer.concat([remainingBytes, chunk])
+			let data: Buffer = chunk
+			if (verifyMac) {
+				// Hold back the trailing MAC bytes: everything before them is ciphertext.
+				data = Buffer.concat([macTail, chunk])
+				if (data.length <= MEDIA_MAC_BYTES) {
+					macTail = data
+					callback()
+					return
+				}
+
+				macTail = Buffer.from(data.subarray(data.length - MEDIA_MAC_BYTES))
+				data = data.subarray(0, data.length - MEDIA_MAC_BYTES)
+				hmac!.update(data)
+			}
+
+			data = Buffer.concat([remainingBytes, data])
 
 			const decryptLength = toSmallestChunkSize(data.length)
 			remainingBytes = data.slice(decryptLength)
@@ -601,6 +631,19 @@ export const downloadEncryptedContent = async (
 		final(callback) {
 			try {
 				pushBytes(aes.final(), b => this.push(b))
+				if (verifyMac) {
+					if (macTail.length !== MEDIA_MAC_BYTES) {
+						throw new Boom('Media download is truncated: missing trailing MAC', { statusCode: 400 })
+					}
+
+					const expectedMac = hmac!.digest().subarray(0, MEDIA_MAC_BYTES)
+					if (!Crypto.timingSafeEqual(expectedMac, macTail)) {
+						throw new Boom('Media MAC mismatch: downloaded media failed integrity check', {
+							statusCode: 412
+						})
+					}
+				}
+
 				callback()
 			} catch (error: any) {
 				callback(error)

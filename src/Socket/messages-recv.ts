@@ -75,6 +75,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		assertSessions,
 		sendNode,
 		relayMessage,
+		sentMessageIds,
 		sendReceipt,
 		uploadPreKeys,
 		sendPeerDataOperationMessage
@@ -614,6 +615,14 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		logger.debug({ participant, sendToAll }, 'forced new session for retry recp')
 
 		for (const [i, msg] of msgs.entries()) {
+			if (!sentMessageIds.has(ids[i]!)) {
+				// Only re-send messages this socket actually sent. The retry
+				// cache must never contain received messages: answering a
+				// retry receipt for one would re-send it under our identity.
+				logger.debug({ jid: key.remoteJid, id: ids[i] }, 'recv retry request, but message was not sent by us')
+				continue
+			}
+
 			if (msg) {
 				updateSendMessageAgainCount(ids[i]!, participant)
 				const msgRelayOpts: MessageRelayOptions = { messageId: ids[i] }
@@ -760,9 +769,21 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 	}
 
 	const handleMessage = async (node: BinaryNode) => {
+		// Each stanza is acked at most once; <status> stanzas are acked at the
+		// end of handling so the server keeps delivering what is queued behind them.
+		let ackSent = false
+		const ack = async (errorCode?: number) => {
+			if (ackSent) {
+				return
+			}
+
+			ackSent = true
+			await sendMessageAck(node, errorCode)
+		}
+
 		if (shouldIgnoreJid(node.attrs.from!) && node.attrs.from !== '@s.whatsapp.net') {
 			logger.debug({ key: node.attrs.key }, 'ignored message')
-			await sendMessageAck(node)
+			await ack()
 			return
 		}
 
@@ -771,14 +792,14 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		// TODO: temporary fix for crashes and issues resulting of failed msmsg decryption
 		if (encNode && encNode.attrs.type === 'msmsg') {
 			logger.debug({ key: node.attrs.key }, 'ignored msmsg')
-			await sendMessageAck(node)
+			await ack()
 			return
 		}
 
 		let response: string | undefined
 
 		if (getBinaryNodeChild(node, 'unavailable') && !encNode) {
-			await sendMessageAck(node)
+			await ack()
 			const { key } = decodeMessageNode(node, authState.creds.me!.id, authState.creds.me!.lid || '').fullMessage
 			response = await requestPlaceholderResend(key)
 			if (response === 'RESOLVED') {
@@ -790,6 +811,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			if (placeholderResendCache.get(node.attrs.id!)) {
 				placeholderResendCache.del(node.attrs.id!)
 			}
+		}
+
+		// A <status> stanza with nothing to decrypt (e.g. an old status) is
+		// acked directly instead of going through the placeholder-resend path.
+		if (node.tag === 'status' && !encNode && !getBinaryNodeChild(node, 'plaintext')) {
+			await ack()
+			return
 		}
 
 		const {
@@ -817,7 +845,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 					// message failed to decrypt
 					if (msg.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT) {
 						if (msg?.messageStubParameters?.[0] === MISSING_KEYS_ERROR_TEXT) {
-							return sendMessageAck(node, NACK_REASONS.ParsingError)
+							return ack(NACK_REASONS.ParsingError)
 						}
 
 						retryMutex.mutex(async () => {
@@ -870,6 +898,12 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			])
 		} catch (error) {
 			logger.error({ error, node }, 'error in handling message')
+		}
+
+		// <status> stanzas must be acked (class="status") or the server stops
+		// delivering the offline backlog and live messages queued behind them.
+		if (node.tag === 'status') {
+			await ack()
 		}
 	}
 
@@ -1267,6 +1301,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 	// recv a message
 	ws.on('CB:message', (node: BinaryNode) => {
 		processNode('message', node, 'processing message', handleMessage)
+	})
+
+	// WhatsApp delivers contacts' status updates as a <status> stanza shaped like a
+	// status@broadcast <message>. Until it is acked, the server stops delivering the
+	// offline backlog and every live message and receipt queued behind it.
+	ws.on('CB:status', (node: BinaryNode) => {
+		processNode('message', node, 'processing status', handleMessage)
 	})
 
 	ws.on('CB:call', async (node: BinaryNode) => {

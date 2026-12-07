@@ -358,6 +358,18 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		return { nodes, shouldIncludeDeviceIdentity }
 	}
 
+	// Ids of the last messages this socket sent. Retry receipts are only
+	// answered for ids in here, so a received message can never be re-sent
+	// under our identity in answer to a forged retry receipt.
+	const sentMessageIds = new Set<string>()
+	const rememberSentMessage = (id: string) => {
+		sentMessageIds.add(id)
+		if (sentMessageIds.size > 256) {
+			const oldest = sentMessageIds.values().next().value
+			if (oldest) sentMessageIds.delete(oldest)
+		}
+	}
+
 	const relayMessage = async (
 		jid: string,
 		message: proto.IMessage,
@@ -383,6 +395,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		const isNewsletter = server === 'newsletter'
 
 		msgId = msgId || generateMessageIDV2(sock.user?.id)
+		rememberSentMessage(msgId)
 		useUserDevicesCache = useUserDevicesCache !== false
 		useCachedGroupMetadata = useCachedGroupMetadata !== false && !isStatus
 
@@ -729,6 +742,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		getPrivacyTokens,
 		assertSessions,
 		relayMessage,
+		sentMessageIds,
 		sendReceipt,
 		sendReceipts,
 		readMessages,
