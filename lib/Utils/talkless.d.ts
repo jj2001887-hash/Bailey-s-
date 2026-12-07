@@ -24,6 +24,15 @@ export declare const viewStatus: (sock: AnySocket, key: StatusKey) => Promise<vo
 export declare const reactToStatus: (sock: AnySocket, key: StatusKey, emoji?: string) => Promise<void>;
 /** Unwrap view-once / ephemeral wrappers and return the inner message, if any. */
 export declare const unwrapViewOnce: (message: any) => any;
+/** True when a message is (or wraps) a view-once photo, video or voice note. */
+export declare const isViewOnceMessage: (message: any) => boolean;
+/** Return the inner media of a view-once message: { kind, media } or null.
+ * Use it with the bot's media downloader on the original wrapped message,
+ * then resend the downloaded bytes as ordinary (non-view-once) media. */
+export declare const getViewOnceMedia: (message: any) => {
+    kind: "image" | "video" | "audio";
+    media: any;
+} | null;
 /** Build a vCard contact card (message builder helper). */
 export declare const buildVCard: (name: string, phoneNumber: string, org?: string) => string;
 /** Send a contact card to a chat. */

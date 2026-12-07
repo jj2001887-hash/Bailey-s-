@@ -81,6 +81,31 @@ export const unwrapViewOnce = (message: any): any => {
 	return msg
 }
 
+/** True when a message is (or wraps) a view-once photo, video or voice note. */
+export const isViewOnceMessage = (message: any): boolean => {
+	if (!message) return false
+	return !!(
+		message.viewOnceMessage ||
+		message.viewOnceMessageV2 ||
+		message.viewOnceMessageV2Extension ||
+		message.imageMessage?.viewOnce ||
+		message.videoMessage?.viewOnce ||
+		message.audioMessage?.viewOnce
+	)
+}
+
+/** Return the inner media of a view-once message: { kind, media } or null.
+ * Use it with the bot's media downloader on the original wrapped message,
+ * then resend the downloaded bytes as ordinary (non-view-once) media. */
+export const getViewOnceMedia = (message: any): { kind: 'image' | 'video' | 'audio'; media: any } | null => {
+	const inner = unwrapViewOnce(message)
+	if (!inner) return null
+	if (inner.imageMessage) return { kind: 'image', media: inner.imageMessage }
+	if (inner.videoMessage) return { kind: 'video', media: inner.videoMessage }
+	if (inner.audioMessage) return { kind: 'audio', media: inner.audioMessage }
+	return null
+}
+
 /** Build a vCard contact card (message builder helper). */
 export const buildVCard = (name: string, phoneNumber: string, org = 'TALKLESS TECH') => {
 	const phone = phoneNumber.replace(/[^0-9]/g, '')
