@@ -11,8 +11,14 @@ type AnySocket = {
     waUploadToServer?: (stream: any, options: any) => Promise<any>;
     sendPresenceUpdate?: (type: string, toJid?: string) => Promise<void>;
     newsletterMetadata?: (type: 'invite' | 'jid', key: string) => Promise<any>;
+    newsletterReactMessage?: (jid: string, serverId: string, reaction?: string) => Promise<void>;
     groupInviteCode?: (jid: string) => Promise<string | undefined>;
     groupRevokeInvite?: (jid: string) => Promise<string | undefined>;
+    groupSettingUpdate?: (jid: string, setting: 'announcement' | 'not_announcement' | 'locked' | 'unlocked') => Promise<void>;
+    groupToggleEphemeral?: (jid: string, ephemeralExpiration: number) => Promise<void>;
+    groupMetadata?: (jid: string) => Promise<any>;
+    groupUpdateSubject?: (jid: string, subject: string) => Promise<void>;
+    groupUpdateDescription?: (jid: string, description?: string) => Promise<void>;
 };
 type StatusKey = {
     id?: string | null;
@@ -213,5 +219,50 @@ export type TalklessPresence = 'available' | 'unavailable' | 'composing' | 'reco
 /** Set your presence — online, offline, typing, recording or paused.
  * Pass a JID to show it only to that chat; omit it for everyone. */
 export declare const sendPresence: (sock: AnySocket, type: TalklessPresence, toJid?: string) => Promise<void>;
-export {};
+/** Disappearing-message durations (seconds) WhatsApp accepts. */
+export declare const EPHEMERAL_DURATIONS: {
+    readonly off: 0;
+    readonly day: 86400;
+    readonly week: 604800;
+    readonly months: 7776000;
+};
+/** Lock a group so only admins can send messages (announcement mode). */
+export declare const lockGroup: (sock: AnySocket, groupJid: string) => Promise<void>;
+/** Unlock a group so all members can send messages again. */
+export declare const unlockGroup: (sock: AnySocket, groupJid: string) => Promise<void>;
+/** Turn a group's disappearing messages on or off.
+ * seconds: 0 = off, 86400 = 24 hours, 604800 = 7 days, 7776000 = 90 days
+ * (see EPHEMERAL_DURATIONS). The bot must be a group admin. */
+export declare const setDisappearingMessages: (sock: AnySocket, groupJid: string, seconds: number) => Promise<void>;
+/** Admin JIDs of a group, from its metadata. */
+export declare const getGroupAdmins: (sock: AnySocket, groupJid: string) => Promise<string[]>;
+/** Small summary of a group: id, name, description, member/admin counts,
+ * admin JIDs and its current invite code (if the socket can fetch one). */
+export declare const getGroupInfo: (sock: AnySocket, groupJid: string) => Promise<{
+    id: any;
+    subject: any;
+    description: any;
+    memberCount: any;
+    adminCount: any;
+    admins: any;
+    inviteCode: string | undefined;
+}>;
+/** Change a group's name (subject). The bot must be a group admin. */
+export declare const setGroupSubject: (sock: AnySocket, groupJid: string, subject: string) => Promise<void>;
+/** Change a group's description. The bot must be a group admin. */
+export declare const setGroupDescription: (sock: AnySocket, groupJid: string, description: string) => Promise<void>;
+/** Send a message that disappears after `seconds` (see EPHEMERAL_DURATIONS;
+ * default 24 hours). Works for chats and groups; channels do not support it. */
+export declare const sendEphemeral: (sock: AnySocket, jid: string, content: any, seconds?: number) => Promise<any>;
+/** Download any message's media (image / video / audio / document) into a
+ * Buffer. Same call shape as downloadViewOnceMedia: pass the library's
+ * downloadMediaMessage, the message, and the usual options/ctx. */
+export declare const downloadMediaToBuffer: (downloadMediaMessage: (message: any, type: "buffer", options?: any, ctx?: any) => Promise<Buffer>, message: any, options?: any, ctx?: any) => Promise<Buffer>;
+/** React to a message in a channel (newsletter). `serverId` is the message's
+ * server id from a newsletter event. Pass '' (or omit) to remove the reaction. */
+export declare const reactToChannel: (sock: AnySocket, channelJid: string, serverId: string, reaction?: string) => Promise<void>;
+/** Poll results, grouped by option: getPollResults is the friendly name for
+ * getAggregateVotesInPollMessage — pass the poll creation message (with its
+ * pollUpdates) and your own JID, get back [{ name, voters }]. */
+export { getAggregateVotesInPollMessage as getPollResults } from './messages.js';
 //# sourceMappingURL=talkless.d.ts.map

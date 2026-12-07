@@ -15,8 +15,14 @@ type AnySocket = {
 	waUploadToServer?: (stream: any, options: any) => Promise<any>
 	sendPresenceUpdate?: (type: string, toJid?: string) => Promise<void>
 	newsletterMetadata?: (type: 'invite' | 'jid', key: string) => Promise<any>
+	newsletterReactMessage?: (jid: string, serverId: string, reaction?: string) => Promise<void>
 	groupInviteCode?: (jid: string) => Promise<string | undefined>
 	groupRevokeInvite?: (jid: string) => Promise<string | undefined>
+	groupSettingUpdate?: (jid: string, setting: 'announcement' | 'not_announcement' | 'locked' | 'unlocked') => Promise<void>
+	groupToggleEphemeral?: (jid: string, ephemeralExpiration: number) => Promise<void>
+	groupMetadata?: (jid: string) => Promise<any>
+	groupUpdateSubject?: (jid: string, subject: string) => Promise<void>
+	groupUpdateDescription?: (jid: string, description?: string) => Promise<void>
 }
 
 type StatusKey = {
@@ -496,3 +502,136 @@ export const sendPresence = async (sock: AnySocket, type: TalklessPresence, toJi
 	}
 	return sock.sendPresenceUpdate(type, toJid)
 }
+
+/** Disappearing-message durations (seconds) WhatsApp accepts. */
+export const EPHEMERAL_DURATIONS = { off: 0, day: 86400, week: 604800, months: 7776000 } as const
+
+// ---------------------------------------------------------------------------
+// group management
+// ---------------------------------------------------------------------------
+
+/** Lock a group so only admins can send messages (announcement mode). */
+export const lockGroup = async (sock: AnySocket, groupJid: string) => {
+	if (typeof sock.groupSettingUpdate !== 'function') {
+		throw new Error('socket does not support groupSettingUpdate')
+	}
+	return sock.groupSettingUpdate(groupJid, 'announcement')
+}
+
+/** Unlock a group so all members can send messages again. */
+export const unlockGroup = async (sock: AnySocket, groupJid: string) => {
+	if (typeof sock.groupSettingUpdate !== 'function') {
+		throw new Error('socket does not support groupSettingUpdate')
+	}
+	return sock.groupSettingUpdate(groupJid, 'not_announcement')
+}
+
+/** Turn a group's disappearing messages on or off.
+ * seconds: 0 = off, 86400 = 24 hours, 604800 = 7 days, 7776000 = 90 days
+ * (see EPHEMERAL_DURATIONS). The bot must be a group admin. */
+export const setDisappearingMessages = async (sock: AnySocket, groupJid: string, seconds: number) => {
+	if (typeof sock.groupToggleEphemeral !== 'function') {
+		throw new Error('socket does not support groupToggleEphemeral')
+	}
+	return sock.groupToggleEphemeral(groupJid, seconds)
+}
+
+/** Admin JIDs of a group, from its metadata. */
+export const getGroupAdmins = async (sock: AnySocket, groupJid: string): Promise<string[]> => {
+	if (typeof sock.groupMetadata !== 'function') {
+		throw new Error('socket does not support groupMetadata')
+	}
+	const metadata = await sock.groupMetadata(groupJid)
+	return (metadata?.participants || []).filter((p: any) => p.admin).map((p: any) => p.id)
+}
+
+/** Small summary of a group: id, name, description, member/admin counts,
+ * admin JIDs and its current invite code (if the socket can fetch one). */
+export const getGroupInfo = async (sock: AnySocket, groupJid: string) => {
+	if (typeof sock.groupMetadata !== 'function') {
+		throw new Error('socket does not support groupMetadata')
+	}
+	const metadata = await sock.groupMetadata(groupJid)
+	if (!metadata) throw new Error('group not found')
+	const participants = metadata.participants || []
+	const admins = participants.filter((p: any) => p.admin)
+	let inviteCode: string | undefined
+	try {
+		inviteCode = typeof sock.groupInviteCode === 'function'
+			? await sock.groupInviteCode(groupJid)
+			: undefined
+	} catch {
+		inviteCode = undefined
+	}
+	return {
+		id: metadata.id,
+		subject: metadata.subject,
+		description: metadata.desc || '',
+		memberCount: participants.length,
+		adminCount: admins.length,
+		admins: admins.map((p: any) => p.id),
+		inviteCode,
+	}
+}
+
+/** Change a group's name (subject). The bot must be a group admin. */
+export const setGroupSubject = async (sock: AnySocket, groupJid: string, subject: string) => {
+	if (typeof sock.groupUpdateSubject !== 'function') {
+		throw new Error('socket does not support groupUpdateSubject')
+	}
+	return sock.groupUpdateSubject(groupJid, subject)
+}
+
+/** Change a group's description. The bot must be a group admin. */
+export const setGroupDescription = async (sock: AnySocket, groupJid: string, description: string) => {
+	if (typeof sock.groupUpdateDescription !== 'function') {
+		throw new Error('socket does not support groupUpdateDescription')
+	}
+	return sock.groupUpdateDescription(groupJid, description)
+}
+
+// ---------------------------------------------------------------------------
+// disappearing (ephemeral) messages
+// ---------------------------------------------------------------------------
+
+/** Send a message that disappears after `seconds` (see EPHEMERAL_DURATIONS;
+ * default 24 hours). Works for chats and groups; channels do not support it. */
+export const sendEphemeral = async (sock: AnySocket, jid: string, content: any, seconds: number = EPHEMERAL_DURATIONS.day) =>
+	sock.sendMessage(jid, content, { ephemeralExpiration: seconds })
+
+// ---------------------------------------------------------------------------
+// media
+// ---------------------------------------------------------------------------
+
+/** Download any message's media (image / video / audio / document) into a
+ * Buffer. Same call shape as downloadViewOnceMedia: pass the library's
+ * downloadMediaMessage, the message, and the usual options/ctx. */
+export const downloadMediaToBuffer = async (
+	downloadMediaMessage: (message: any, type: 'buffer', options?: any, ctx?: any) => Promise<Buffer>,
+	message: any,
+	options: any = {},
+	ctx?: any
+): Promise<Buffer> =>
+	downloadMediaMessage(message, 'buffer', options, ctx)
+
+// ---------------------------------------------------------------------------
+// channel reactions
+// ---------------------------------------------------------------------------
+
+/** React to a message in a channel (newsletter). `serverId` is the message's
+ * server id from a newsletter event. Pass '' (or omit) to remove the reaction. */
+export const reactToChannel = async (sock: AnySocket, channelJid: string, serverId: string, reaction = '❤️') => {
+	if (typeof sock.newsletterReactMessage !== 'function') {
+		throw new Error('socket does not support newsletterReactMessage')
+	}
+	return sock.newsletterReactMessage(channelJid, serverId, reaction || undefined)
+}
+
+// ---------------------------------------------------------------------------
+// poll results
+// ---------------------------------------------------------------------------
+
+/** Poll results, grouped by option: getPollResults is the friendly name for
+ * getAggregateVotesInPollMessage — pass the poll creation message (with its
+ * pollUpdates) and your own JID, get back [{ name, voters }]. */
+export { getAggregateVotesInPollMessage as getPollResults } from './messages'
