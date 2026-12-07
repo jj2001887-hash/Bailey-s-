@@ -527,6 +527,13 @@ export const generateWAMessageContent = async (
 				m.pollCreationMessage = pollCreationMessage
 			}
 		}
+	} else if ('interactiveMessage' in message) {
+		// Native-flow interactive messages (talkless-baileys buttons):
+		// pass through as-is instead of falling into media preparation,
+		// which would throw "Invalid media type".
+		m.interactiveMessage = WAProto.Message.InteractiveMessage.fromObject((message as any).interactiveMessage)
+	} else if ('templateMessage' in message) {
+		m.templateMessage = WAProto.Message.TemplateMessage.fromObject((message as any).templateMessage)
 	} else if ('sharePhoneNumber' in message) {
 		m.protocolMessage = {
 			type: proto.Message.ProtocolMessage.Type.SHARE_PHONE_NUMBER
