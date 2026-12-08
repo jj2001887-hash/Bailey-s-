@@ -151,6 +151,14 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			node.attrs.type = type
 		}
 
+		// LID-addressed status (and other LID participants): WhatsApp silently
+		// accepts a receipt for a @lid participant but does not register the
+		// view unless the stanza is explicitly marked addressing_mode='lid'.
+		// This mirrors the addressing_mode already sent for LID groups.
+		if (participant?.endsWith('@lid') || jid?.endsWith('@lid')) {
+			node.attrs.addressing_mode = 'lid'
+		}
+
 		const remainingMessageIds = messageIds.slice(1)
 		if (remainingMessageIds.length) {
 			node.content = [
@@ -493,6 +501,14 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 							...additionalAttributes,
 							addressing_mode: groupData?.addressingMode || 'pn'
 						}
+					} else if (participantsList.some(jid => jid?.endsWith('@lid'))) {
+						// LID-addressed status reaction/post: without this,
+						// WhatsApp accepts the stanza (so callers log CONFIRMED)
+						// but does not register the reaction on the status.
+						additionalAttributes = {
+							...additionalAttributes,
+							addressing_mode: 'lid'
+						}
 					}
 
 					const additionalDevices = await getUSyncDevices(participantsList, !!useUserDevicesCache, false)
@@ -514,9 +530,19 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				})
 
 				const senderKeyJids: string[] = []
+				const statusLidUsers = new Set(
+					(isStatus ? statusJidList || [] : [])
+						.filter(jid => jid?.endsWith('@lid'))
+						.map(jid => jidDecode(jid)?.user)
+						.filter(Boolean)
+				)
 				// ensure a connection is established with every device
 				for (const { user, device } of devices) {
-					const jid = jidEncode(user, groupData?.addressingMode === 'lid' ? 'lid' : 's.whatsapp.net', device)
+					const jid = jidEncode(
+						user,
+						groupData?.addressingMode === 'lid' || statusLidUsers.has(user) ? 'lid' : 's.whatsapp.net',
+						device
+					)
 					if (!senderKeyMap[jid] || !!participant) {
 						senderKeyJids.push(jid)
 						// store that this person has had the sender keys sent to them
@@ -613,6 +639,15 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 						content: participants
 					})
 				}
+			}
+
+			// Retry/participant path for a LID status author: same rule as above.
+			if (
+				isStatus &&
+				(participant?.jid?.endsWith('@lid') || statusJidList?.some(jid => jid?.endsWith('@lid'))) &&
+				!additionalAttributes?.['addressing_mode']
+			) {
+				additionalAttributes = { ...additionalAttributes, addressing_mode: 'lid' }
 			}
 
 			const stanza: BinaryNode = {

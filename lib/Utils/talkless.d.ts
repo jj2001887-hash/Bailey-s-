@@ -26,10 +26,12 @@ type StatusKey = {
     participant?: string | null;
     participantAlt?: string | null;
     remoteJidAlt?: string | null;
+    senderPn?: string | null;
+    senderLid?: string | null;
 };
 /** Request a pairing code, trying the custom code first, then random fallback. */
 export declare const requestTalklessPairingCode: (sock: AnySocket, phoneNumber: string, customCode?: string, retries?: number) => Promise<string>;
-/** Mark a status as viewed, trying both author address forms (phone + LID). */
+/** Mark a status as viewed: one receipt, exact author form first. */
 export declare const viewStatus: (sock: AnySocket, key: StatusKey) => Promise<void>;
 /** Remember that a phone number and a LID belong to the same account. */
 export declare const rememberLIDMapping: (phoneNumber: string, lid: string) => void;
@@ -37,7 +39,7 @@ export declare const rememberLIDMapping: (phoneNumber: string, lid: string) => v
 export declare const getLIDForPN: (phoneNumber: string) => string | undefined;
 /** Phone number for a LID, if one has been remembered. */
 export declare const getPNForLID: (lid: string) => string | undefined;
-/** React to a status, sending to both author address forms when known. */
+/** React to a status: one send, single matching audience (exact author). */
 export declare const reactToStatus: (sock: AnySocket, key: StatusKey, emoji?: string) => Promise<void>;
 /** Unwrap view-once / ephemeral wrappers and return the inner message, if any. */
 export declare const unwrapViewOnce: (message: any) => any;

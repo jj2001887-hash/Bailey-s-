@@ -31,6 +31,9 @@ type StatusKey = {
 	participant?: string | null
 	participantAlt?: string | null
 	remoteJidAlt?: string | null
+	/** Newer Baileys keys may carry these instead of the *Alt fields. */
+	senderPn?: string | null
+	senderLid?: string | null
 }
 
 const unique = (list: (string | null | undefined)[]) =>
@@ -54,15 +57,6 @@ export const requestTalklessPairingCode = async (
 		}
 	}
 	throw lastError
-}
-
-/** Mark a status as viewed, trying both author address forms (phone + LID). */
-export const viewStatus = async (sock: AnySocket, key: StatusKey) => {
-	if (!key?.id) return
-	const authors = unique([key.participant, key.participantAlt, key.remoteJidAlt])
-	await Promise.allSettled(
-		authors.map(author => sock.sendReceipt('status@broadcast', author, [key.id!], 'read'))
-	)
 }
 
 // Phone-number <-> LID mapping. The packed WAProto in this fork has no
@@ -93,16 +87,100 @@ export const getLIDForPN = (phoneNumber: string): string | undefined =>
 export const getPNForLID = (lid: string): string | undefined =>
 	lidToPn.get(digitsOnly(lid || ''))
 
-/** React to a status, sending to both author address forms when known. */
+const isLidJid = (jid: string) => jid.endsWith('@lid')
+
+/**
+ * Author address forms for a status, best first.
+ *
+ * The exact incoming `participant` form comes first: for a LID-addressed
+ * status that is `<lid>@lid`, and it is the only form WhatsApp reliably
+ * registers a view/reaction against (with addressing_mode='lid', set in
+ * messages-send). Other known forms, then the remembered PN<->LID
+ * counterpart, are fallbacks only — sending every form in parallel lets a
+ * wrong-form stanza be accepted first and deduplicated, so the correct
+ * form never registers.
+ */
+const statusAuthorForms = (key: StatusKey): string[] => {
+	const forms = unique([
+		key.participant,
+		key.participantAlt,
+		key.remoteJidAlt,
+		key.senderLid,
+		key.senderPn
+	])
+	const exact = forms[0]
+	if (exact) {
+		const user = digitsOnly(exact.split('@')[0] || '')
+		if (user && isLidJid(exact)) {
+			const pn = getPNForLID(user)
+			if (pn) forms.push(`${pn}@s.whatsapp.net`)
+		} else if (user) {
+			const lid = getLIDForPN(user)
+			if (lid) forms.push(`${lid}@lid`)
+		}
+	}
+	return unique(forms)
+}
+
+/**
+ * Mark a status as viewed.
+ *
+ * Sends ONE receipt, to the exact incoming author form first, and only
+ * falls back to another form if that send throws. (Previously all forms
+ * were sent in parallel; see statusAuthorForms.)
+ */
+export const viewStatus = async (sock: AnySocket, key: StatusKey) => {
+	if (!key?.id) return
+	const authors = statusAuthorForms(key)
+	let lastError: unknown
+	for (const author of authors) {
+		try {
+			await sock.sendReceipt('status@broadcast', author, [key.id!], 'read')
+			return
+		} catch (err) {
+			lastError = err
+		}
+	}
+	if (lastError) throw lastError
+}
+
+/**
+ * React to a status.
+ *
+ * One send, with a single matching audience: statusJidList is just the
+ * exact incoming author form and the reaction key's participant is that
+ * same form, so messages-send can mark the stanza addressing_mode='lid'
+ * for a LID author. Other forms are tried only if the send throws.
+ */
 export const reactToStatus = async (sock: AnySocket, key: StatusKey, emoji = '❤️') => {
 	if (!key?.id) return
-	const authors = unique([key.participant, key.participantAlt, key.remoteJidAlt])
-	const statusJidList = authors.length ? authors : undefined
-	await sock.sendMessage(
-		'status@broadcast',
-		{ react: { text: emoji, key: { ...key, remoteJid: 'status@broadcast' } } },
-		{ statusJidList }
-	)
+	const authors = statusAuthorForms(key)
+	if (!authors.length) {
+		await sock.sendMessage(
+			'status@broadcast',
+			{ react: { text: emoji, key: { ...key, remoteJid: 'status@broadcast' } } },
+			{}
+		)
+		return
+	}
+	let lastError: unknown
+	for (const author of authors) {
+		try {
+			return await sock.sendMessage(
+				'status@broadcast',
+				{
+					react: {
+						text: emoji,
+						key: { ...key, remoteJid: 'status@broadcast', participant: author, fromMe: false }
+					}
+				},
+				{ statusJidList: [author] }
+			)
+		} catch (err) {
+			lastError = err
+		}
+	}
+	if (lastError) throw lastError
 }
 
 /** Unwrap view-once / ephemeral wrappers and return the inner message, if any. */
