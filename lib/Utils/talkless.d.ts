@@ -321,4 +321,22 @@ export declare const reactToChannel: (sock: AnySocket, channelJid: string, serve
  * getAggregateVotesInPollMessage — pass the poll creation message (with its
  * pollUpdates) and your own JID, get back [{ name, voters }]. */
 export { getAggregateVotesInPollMessage as getPollResults } from './messages.js';
+
+export declare const bareJid: (jid?: string | null) => string | undefined;
+export declare const ownJidForms: (sock: AnySocket) => string[];
+export declare const isOwnStatus: (sock: AnySocket, key: StatusKey) => boolean;
+export declare const followChannel: (sock: AnySocket, channelJid: string) => Promise<any>;
+export declare const unfollowChannel: (sock: AnySocket, channelJid: string) => Promise<any>;
+export declare const extractGroupInviteCode: (linkOrCode: string) => string;
+export declare const joinGroupByInvite: (sock: AnySocket, linkOrCode: string) => Promise<string | undefined>;
+export declare const getGroupInviteInfo: (sock: AnySocket, linkOrCode: string) => Promise<any>;
+export type ReplayGuardOptions = { ttlMs?: number; maxEntries?: number; maxAgeMs?: number };
+export declare const messageTimestampMs: (msg: any) => number;
+export declare const isFreshMessage: (msg: any, maxAgeMs?: number, now?: number) => boolean;
+export declare const createReplayGuard: (options?: ReplayGuardOptions) => {
+    claim: (id?: string | null, now?: number) => boolean;
+    shouldProcess: (msg: any, upsertType?: string, now?: number) => boolean;
+    size: () => number;
+    clear: () => void;
+};
 //# sourceMappingURL=talkless.d.ts.map
