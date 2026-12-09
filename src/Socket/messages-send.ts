@@ -151,11 +151,14 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			node.attrs.type = type
 		}
 
-		// LID-addressed status (and other LID participants): WhatsApp silently
-		// accepts a receipt for a @lid participant but does not register the
-		// view unless the stanza is explicitly marked addressing_mode='lid'.
-		// This mirrors the addressing_mode already sent for LID groups.
-		if (participant?.endsWith('@lid') || jid?.endsWith('@lid')) {
+		// Status receipts use the upstream stanza shape: class='status' and
+		// NO addressing_mode. (An earlier fork theory added
+		// addressing_mode='lid' for LID status authors; live testing showed
+		// WhatsApp accepts that stanza but never registers the view.)
+		// addressing_mode stays a group-only attribute.
+		if (jid === 'status@broadcast') {
+			node.attrs.class = 'status'
+		} else if (participant?.endsWith('@lid') || jid?.endsWith('@lid')) {
 			node.attrs.addressing_mode = 'lid'
 		}
 
@@ -501,15 +504,12 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 							...additionalAttributes,
 							addressing_mode: groupData?.addressingMode || 'pn'
 						}
-					} else if (participantsList.some(jid => jid?.endsWith('@lid'))) {
-						// LID-addressed status reaction/post: without this,
-						// WhatsApp accepts the stanza (so callers log CONFIRMED)
-						// but does not register the reaction on the status.
-						additionalAttributes = {
-							...additionalAttributes,
-							addressing_mode: 'lid'
-						}
 					}
+					// Status posts/reactions: NO addressing_mode (upstream
+					// shape). The audience must be one addressing domain —
+					// [author, own] both @lid or both @s.whatsapp.net; see
+					// reactToStatus in Utils/talkless. Sender-key devices
+					// for @lid audience members are still kept @lid below.
 
 					const additionalDevices = await getUSyncDevices(participantsList, !!useUserDevicesCache, false)
 					devices.push(...additionalDevices)
@@ -641,14 +641,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				}
 			}
 
-			// Retry/participant path for a LID status author: same rule as above.
-			if (
-				isStatus &&
-				(participant?.jid?.endsWith('@lid') || statusJidList?.some(jid => jid?.endsWith('@lid'))) &&
-				!additionalAttributes?.['addressing_mode']
-			) {
-				additionalAttributes = { ...additionalAttributes, addressing_mode: 'lid' }
-			}
+			// Retry/participant path for status: still no addressing_mode.
 
 			const stanza: BinaryNode = {
 				tag: 'message',

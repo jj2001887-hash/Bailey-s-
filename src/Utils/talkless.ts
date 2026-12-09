@@ -23,6 +23,12 @@ type AnySocket = {
 	groupMetadata?: (jid: string) => Promise<any>
 	groupUpdateSubject?: (jid: string, subject: string) => Promise<void>
 	groupUpdateDescription?: (jid: string, description?: string) => Promise<void>
+	user?: { id?: string; lid?: string }
+	sendNode?: (node: any) => Promise<void>
+	newsletterFollow?: (jid: string) => Promise<any>
+	newsletterUnfollow?: (jid: string) => Promise<any>
+	groupAcceptInvite?: (code: string) => Promise<string | undefined>
+	groupGetInviteInfo?: (code: string) => Promise<any>
 }
 
 type StatusKey = {
@@ -88,26 +94,27 @@ export const getPNForLID = (lid: string): string | undefined =>
 	lidToPn.get(digitsOnly(lid || ''))
 
 const isLidJid = (jid: string) => jid.endsWith('@lid')
+const isPnJid = (jid: string) => jid.endsWith('@s.whatsapp.net')
+/** Strip a device suffix: '2547..:2@s.whatsapp.net' -> '2547..@s.whatsapp.net'. */
+export const bareJid = (jid?: string | null): string | undefined =>
+	jid ? String(jid).replace(/:\d+@/, '@') : undefined
 
 /**
  * Author address forms for a status, best first.
  *
  * The exact incoming `participant` form comes first: for a LID-addressed
  * status that is `<lid>@lid`, and it is the only form WhatsApp reliably
- * registers a view/reaction against (with addressing_mode='lid', set in
- * messages-send). Other known forms, then the remembered PN<->LID
+ * registers a view/reaction against. Status stanzas carry NO
+ * addressing_mode (upstream shape) — adding 'lid' makes WhatsApp silently
+ * drop the view/reaction. Other known forms, then the remembered PN<->LID
  * counterpart, are fallbacks only — sending every form in parallel lets a
  * wrong-form stanza be accepted first and deduplicated, so the correct
  * form never registers.
  */
 const statusAuthorForms = (key: StatusKey): string[] => {
-	const forms = unique([
-		key.participant,
-		key.participantAlt,
-		key.remoteJidAlt,
-		key.senderLid,
-		key.senderPn
-	])
+	const forms = unique(
+		[key.participant, key.participantAlt, key.remoteJidAlt, key.senderLid, key.senderPn].map(bareJid)
+	)
 	const exact = forms[0]
 	if (exact) {
 		const user = digitsOnly(exact.split('@')[0] || '')
@@ -125,9 +132,12 @@ const statusAuthorForms = (key: StatusKey): string[] => {
 /**
  * Mark a status as viewed.
  *
- * Sends ONE receipt, to the exact incoming author form first, and only
- * falls back to another form if that send throws. (Previously all forms
- * were sent in parallel; see statusAuthorForms.)
+ * Upstream stanza shape, proven live: ONE receipt
+ * { id, to: 'status@broadcast', participant: <exact author>, type: 'read',
+ *   t, class: 'status' } with NO addressing_mode. Adding
+ * addressing_mode='lid' (an earlier theory) makes WhatsApp accept the
+ * stanza but never show the view. Falls back to sendReceipt, then to the
+ * author's other form, only if a send throws.
  */
 export const viewStatus = async (sock: AnySocket, key: StatusKey) => {
 	if (!key?.id) return
@@ -135,8 +145,23 @@ export const viewStatus = async (sock: AnySocket, key: StatusKey) => {
 	let lastError: unknown
 	for (const author of authors) {
 		try {
-			await sock.sendReceipt('status@broadcast', author, [key.id!], 'read')
-			return
+			if (typeof sock.sendNode === 'function') {
+				await sock.sendNode({
+					tag: 'receipt',
+					attrs: {
+						id: key.id,
+						to: 'status@broadcast',
+						participant: author,
+						type: 'read',
+						t: String(Math.floor(Date.now() / 1000)),
+						class: 'status'
+					},
+					content: []
+				})
+			} else {
+				await sock.sendReceipt('status@broadcast', author, [key.id!], 'read')
+			}
+			return author
 		} catch (err) {
 			lastError = err
 		}
@@ -144,37 +169,65 @@ export const viewStatus = async (sock: AnySocket, key: StatusKey) => {
 	if (lastError) throw lastError
 }
 
+/** Your own JID forms (LID + phone), device suffix stripped. */
+export const ownJidForms = (sock: AnySocket): string[] =>
+	unique([bareJid(sock?.user?.lid), bareJid(sock?.user?.id)])
+
+/** True when a status key belongs to the connected account itself.
+ * WhatsApp never shows your own linked device as viewer/liker, so skip
+ * view/react for your own statuses instead of debugging a test that
+ * cannot pass. */
+export const isOwnStatus = (sock: AnySocket, key: StatusKey): boolean => {
+	const own = new Set(ownJidForms(sock))
+	return statusAuthorForms(key).some(jid => own.has(jid))
+}
+
 /**
  * React to a status.
  *
- * One send, with a single matching audience: statusJidList is just the
- * exact incoming author form and the reaction key's participant is that
- * same form, so messages-send can mark the stanza addressing_mode='lid'
- * for a LID author. Other forms are tried only if the send throws.
+ * Proven working shape: ONE addressing domain only —
+ * statusJidList = [author, own] where both are @lid, or both are
+ * @s.whatsapp.net — the reaction key's participant is the exact incoming
+ * author form, and there is NO addressing_mode. A mixed 4-entry audience
+ * ([authorLid, authorPn, ownLid, ownPn]) duplicates devices in the
+ * sender-key fanout: WhatsApp ACKs it but the author never sees the
+ * reaction. Fallbacks (exact author only, then the phone-number pair)
+ * run only if a send throws.
  */
 export const reactToStatus = async (sock: AnySocket, key: StatusKey, emoji = '❤️') => {
 	if (!key?.id) return
 	const authors = statusAuthorForms(key)
-	if (!authors.length) {
-		await sock.sendMessage(
+	const author = authors[0]
+	if (!author) {
+		return sock.sendMessage(
 			'status@broadcast',
 			{ react: { text: emoji, key: { ...key, remoteJid: 'status@broadcast' } } },
 			{}
 		)
-		return
+	}
+	const own = ownJidForms(sock)
+	const ownSame = isLidJid(author) ? own.find(isLidJid) : own.find(isPnJid)
+	const attempts: { participant: string; statusJidList: string[] }[] = [
+		{ participant: author, statusJidList: unique([author, ownSame]) },
+		{ participant: author, statusJidList: [author] }
+	]
+	const authorPn = authors.find(isPnJid)
+	const ownPn = own.find(isPnJid)
+	if (authorPn && authorPn !== author) {
+		attempts.push({ participant: authorPn, statusJidList: unique([authorPn, ownPn]) })
 	}
 	let lastError: unknown
-	for (const author of authors) {
+	for (const attempt of attempts) {
 		try {
 			return await sock.sendMessage(
 				'status@broadcast',
 				{
 					react: {
 						text: emoji,
-						key: { ...key, remoteJid: 'status@broadcast', participant: author, fromMe: false }
+						key: { ...key, remoteJid: 'status@broadcast', participant: attempt.participant, fromMe: false }
 					}
 				},
-				{ statusJidList: [author] }
+				{ statusJidList: attempt.statusJidList }
 			)
 		} catch (err) {
 			lastError = err
@@ -783,6 +836,124 @@ export const reactToChannel = async (sock: AnySocket, channelJid: string, server
 		throw new Error('socket does not support newsletterReactMessage')
 	}
 	return sock.newsletterReactMessage(channelJid, serverId, reaction || undefined)
+}
+
+
+// ---------------------------------------------------------------------------
+// channels & groups (explicit, opt-in only — never automatic)
+// ---------------------------------------------------------------------------
+
+/** Follow a channel by JID. Only ever call this when the account owner
+ * asked for it — this library never follows anything on its own. */
+export const followChannel = async (sock: AnySocket, channelJid: string) => {
+	if (typeof sock.newsletterFollow !== 'function') throw new Error('socket does not support newsletterFollow')
+	return sock.newsletterFollow(channelJid)
+}
+
+/** Unfollow a channel by JID. */
+export const unfollowChannel = async (sock: AnySocket, channelJid: string) => {
+	if (typeof sock.newsletterUnfollow !== 'function') throw new Error('socket does not support newsletterUnfollow')
+	return sock.newsletterUnfollow(channelJid)
+}
+
+/** Extract the invite code from a chat.whatsapp.com link (or pass a bare code through). */
+export const extractGroupInviteCode = (linkOrCode: string): string => {
+	const match = String(linkOrCode).match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9_-]+)/)
+	return match ? match[1]! : String(linkOrCode).trim()
+}
+
+/** Join a group from an invite link or code. Explicit call only.
+ * Returns the group JID. Throws (e.g. 'not-authorized') when WhatsApp
+ * rejects the invite for this account — revoked/expired link, or the
+ * number was removed/blocked from that group. */
+export const joinGroupByInvite = async (sock: AnySocket, linkOrCode: string) => {
+	if (typeof sock.groupAcceptInvite !== 'function') throw new Error('socket does not support groupAcceptInvite')
+	return sock.groupAcceptInvite(extractGroupInviteCode(linkOrCode))
+}
+
+/** Preview a group invite (name, size…) without joining. */
+export const getGroupInviteInfo = async (sock: AnySocket, linkOrCode: string) => {
+	if (typeof sock.groupGetInviteInfo !== 'function') throw new Error('socket does not support groupGetInviteInfo')
+	return sock.groupGetInviteInfo(extractGroupInviteCode(linkOrCode))
+}
+
+// ---------------------------------------------------------------------------
+// anti-replay / anti-repetition guard
+// ---------------------------------------------------------------------------
+
+export type ReplayGuardOptions = {
+	/** How long a seen message id is remembered. Default 48 hours. */
+	ttlMs?: number
+	/** Max remembered ids (oldest evicted first). Default 10000. */
+	maxEntries?: number
+	/** Messages older than this are treated as replay. Default 10 minutes. */
+	maxAgeMs?: number
+}
+
+/** Message timestamp in ms, handling Baileys' number | Long shapes. */
+export const messageTimestampMs = (msg: any): number => {
+	let t = msg?.messageTimestamp
+	if (t && typeof t === 'object') t = t.low
+	const ms = Number(t) * 1000
+	return Number.isFinite(ms) ? ms : 0
+}
+
+/** True when a message is fresh (not history-sync replay). */
+export const isFreshMessage = (msg: any, maxAgeMs = 10 * 60 * 1000, now = Date.now()): boolean => {
+	const ms = messageTimestampMs(msg)
+	return ms > 0 && now - ms < maxAgeMs && ms - now < maxAgeMs
+}
+
+/**
+ * Anti-repetition guard for bots. WhatsApp re-delivers history on every
+ * reconnect (messages.upsert type 'append', plus stale 'notify' copies,
+ * sometimes in both LID and phone-number form). Claim each message id
+ * once — keyed on the id alone, so dual-form delivery still claims once —
+ * and only process fresh 'notify' messages:
+ *
+ *   const guard = createReplayGuard()
+ *   sock.ev.on('messages.upsert', ({ messages, type }) => {
+ *     for (const msg of messages) {
+ *       if (!guard.shouldProcess(msg, type)) continue
+ *       // handle command exactly once
+ *     }
+ *   })
+ *
+ * For multi-process/multi-tenant bots, back the claim with shared storage
+ * (e.g. an atomic create-if-absent file or DB row per id): an in-memory
+ * guard only dedupes within one process.
+ */
+export const createReplayGuard = (options: ReplayGuardOptions = {}) => {
+	const ttlMs = options.ttlMs ?? 48 * 60 * 60 * 1000
+	const maxEntries = options.maxEntries ?? 10000
+	const maxAgeMs = options.maxAgeMs ?? 10 * 60 * 1000
+	const seen = new Map<string, number>()
+	const prune = (now: number) => {
+		for (const [id, at] of seen) {
+			if (now - at > ttlMs) seen.delete(id)
+			else break
+		}
+		while (seen.size > maxEntries) {
+			const oldest = seen.keys().next().value
+			if (oldest === undefined) break
+			seen.delete(oldest)
+		}
+	}
+	/** Claim a message id. True = first time (process it), false = duplicate. */
+	const claim = (id?: string | null, now = Date.now()): boolean => {
+		if (!id) return false
+		prune(now)
+		if (seen.has(id)) return false
+		seen.set(id, now)
+		return true
+	}
+	/** Full check: fresh 'notify' message, claimed exactly once. */
+	const shouldProcess = (msg: any, upsertType?: string, now = Date.now()): boolean => {
+		if (upsertType && upsertType !== 'notify') return false
+		if (!isFreshMessage(msg, maxAgeMs, now)) return false
+		return claim(msg?.key?.id, now)
+	}
+	return { claim, shouldProcess, size: () => seen.size, clear: () => seen.clear() }
 }
 
 // ---------------------------------------------------------------------------
