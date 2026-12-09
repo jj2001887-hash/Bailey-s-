@@ -1,7 +1,7 @@
 {
   "name": "talkless-baileys",
   "type": "module",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "TALKLESS TECH WhatsApp library \u2014 Baileys-based, with fast custom pairing, status view/react and view-once helpers",
   "keywords": [
     "whatsapp",
@@ -13,7 +13,7 @@
   "homepage": "https://talkless.co.ke",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jj2001887-hash/Bailey-s-.git"
+    "url": "git+https://github.com/talkless-tech/Bailey-s-.git"
   },
   "license": "MIT",
   "author": "TALKLESS TECH",

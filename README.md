@@ -1,35 +1,89 @@
 # talkless-baileys
 
-**TALKLESS TECH's own WhatsApp library** — built on the Baileys base (MIT, credit below), made for our bots and customers.
-
-- Fast custom pairing codes with random fallback: `requestTalklessPairingCode(sock, phone, customCode)`
-- Status helpers: `viewStatus(sock, key)` and `reactToStatus(sock, key, emoji)`
-- View-once unwrapping: `unwrapViewOnce(message)`
-- Contact builder: `buildVCard(name, phone)` / `sendContact(sock, jid, name, phone)`
-- Text status: `sendTextStatus(sock, text, contacts)` · view-once send: `sendViewOnce(...)`
-- Optional TALKLESS channel follow (opt-in only, owner calls `followTalklessChannel(sock)` — never automatic)
-- Privacy/blocklist fetch + JSON store save/load helpers
-- Blocklist helpers: `blockContact(sock, phone)` / `unblockContact(sock, phone)`
-- Buttons (interactive messages): `sendButtons(sock, jid, text, buttons, { footer })` with reply, URL and call buttons — `buildButtonsMessage(text, buttons, options)` builds the message, and `parseButtonResponse(message)` reads back the button a user tapped:
-  ```js
-  await sendButtons(sock, jid, 'Hello! Pick one:', [
-    { id: 'menu', text: 'Menu' },
-    { type: 'url', text: 'Website', url: 'https://talkless.co.ke' },
-    { type: 'call', text: 'Call us', phone: '+254700000000' },
-  ], { footer: 'TALKLESS TECH' })
-  // when a reply arrives:
-  const tapped = parseButtonResponse(message) // { id: 'menu', text: 'Menu' }
-  ```
-  WhatsApp shows at most 3 buttons on one message, so extra reply buttons are dropped.
-- Baileys-compatible API, Node 20, no hidden requests, no auto-follow — ever.
-
-Install from GitHub:
+**TALKLESS TECH's own WhatsApp library** — built on the Baileys base (MIT, credit below), made for our bots and customers. Clean code only: **no hidden requests, no auto-follow, ever** — channel/group actions happen only when your code calls them.
 
 ```bash
-npm install git+https://github.com/jj2001887-hash/Bailey-s-.git
+npm install git+https://github.com/talkless-tech/Bailey-s-.git
 ```
 
-Website: https://talkless.co.ke · Panel: https://panel.talkless.co.ke
+Website: https://talkless.co.ke · Pair a bot: https://pair.talkless.co.ke · Deploy hub: https://hub.talkless.co.ke · Panel: https://panel.talkless.co.ke
+
+## TALKLESS helpers
+
+```js
+import makeWASocket, {
+  requestTalklessPairingCode, viewStatus, reactToStatus, isOwnStatus,
+  unwrapViewOnce, isViewOnceMessage, downloadViewOnceMedia, downloadMediaMessage,
+  followChannel, reactToChannel, joinGroupByInvite, createReplayGuard
+} from 'talkless-baileys'
+
+// Custom pairing code (falls back to a random code if WhatsApp refuses)
+const code = await requestTalklessPairingCode(sock, '2547XXXXXXXX', 'TALKLESS')
+
+// Status auto-view / auto-like (proven live shape, see below)
+sock.ev.on('messages.upsert', async ({ messages }) => {
+  for (const msg of messages) {
+    if (msg.key.remoteJid !== 'status@broadcast' || isOwnStatus(sock, msg.key)) continue
+    await viewStatus(sock, msg.key)
+    await reactToStatus(sock, msg.key, '❤️')
+  }
+})
+
+// View-once: download the original message, resend as normal media
+if (isViewOnceMessage(msg.message)) {
+  const buffer = await downloadViewOnceMedia(downloadMediaMessage, msg, {}, { logger, reuploadRequest: sock.updateMediaMessage })
+}
+
+// Channels & groups — explicit, opt-in only
+await followChannel(sock, '120363426406372312@newsletter')
+await reactToChannel(sock, channelJid, serverId, '🔥')
+await joinGroupByInvite(sock, 'https://chat.whatsapp.com/XXXX')
+
+// Anti-repetition: process each fresh command exactly once
+const guard = createReplayGuard()
+sock.ev.on('messages.upsert', ({ messages, type }) => {
+  for (const msg of messages) {
+    if (!guard.shouldProcess(msg, type)) continue
+    // handle command
+  }
+})
+```
+
+### Status view/react — the shape that actually registers
+
+Live-tested on customer bots (Dec 2026): a status **view** is one receipt
+`{ to: 'status@broadcast', participant: <exact author>, type: 'read', class: 'status' }`
+and a status **reaction** uses `statusJidList: [author, own]` in **one**
+addressing domain (both `@lid` or both `@s.whatsapp.net`), participant =
+exact incoming author. **No `addressing_mode` on status stanzas** — adding
+`addressing_mode='lid'`, or mixing LID+phone forms in a 4-entry audience,
+makes WhatsApp ACK the stanza while the author never sees the view/like.
+Also: your own status never shows your linked device as viewer — test
+from a different number, and keep read receipts on.
+
+### Anti-replay notes
+
+WhatsApp re-delivers history on reconnect (`append` upserts, stale
+`notify` copies, dual LID/phone delivery). `createReplayGuard()` claims
+each message id once and drops non-`notify`/stale messages. In
+multi-process bots, back the claim with shared atomic storage — memory
+only dedupes within one process.
+
+More helpers: buttons (`sendButtons`, `sendLegacyButtons`, `parseButtonResponse`),
+privacy/blocklist, profile, group admin, polls, ephemeral messages, vCards,
+JSON store save/load. Optional TALKLESS channel follow is opt-in only
+(`followTalklessChannel(sock)`, never automatic).
+
+## Changelog
+
+- **1.1.0** — Status view/react corrected to the proven upstream shape
+  (same-domain `[author, own]` audience, `class='status'` receipt, no
+  `addressing_mode` on status); new `followChannel`/`unfollowChannel`,
+  `joinGroupByInvite`/`getGroupInviteInfo`, `createReplayGuard` anti-replay
+  guard, `isOwnStatus`/`ownJidForms`/`bareJid`; repo moved to
+  `talkless-tech/Bailey-s-`.
+- **1.0.0** — First TALKLESS release: custom pairing, status helpers,
+  view-once unwrapping, buttons and privacy helpers.
 
 ---
 
